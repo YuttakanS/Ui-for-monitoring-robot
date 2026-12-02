@@ -116,3 +116,9 @@ branch `feature/task-1-ui` แบ่งงานเป็น 4 phase / 18 ข้
 - ก่อนแก้โค้ดขนาดใหญ่ ให้สรุปแผนสั้น ๆ และรอการยืนยัน
 - หลังแก้โค้ด ให้รันการตรวจสอบที่มีอยู่ (test / lint / build) และรายงานผล
 - ถ้าคำสั่งไม่แน่ใจ ให้ถามก่อนดำเนินการ
+
+## 9 LED ไม่มี WiFi (2026-12-02, branch `feature/task-7-no-wifi`)
+- อาจารย์ต้องการฉบับ 9 LED ที่ไม่มีปุ่ม Connect WiFi ผู้ใช้เลือก: แตกจาก `main` (ไม่มี tilt/IMU) · เอาออกทั้งหน้าเว็บและ firmware
+- firmware: `USE_WIFI 0` (โค้ด WiFi เดิมยังอยู่ใต้ `#if USE_WIFI`) ใช้บอร์ด Pico ธรรมดาได้ ไม่ต้องมี `wifi_secrets.h` · compile ผ่าน: Pico 68.9 KB flash / 46.9 KB RAM, Pico W 93.2 KB / 107.6 KB
+- หน้าเว็บ: ลบปุ่ม "เชื่อมต่อ WiFi" และช่องที่อยู่หุ่นจาก `index.html`, `calibrate.html` และโค้ดใน `monitor.js`, `calib-page.js` · ลบ `web/js/wifi-link.js`, `tools/fake-robot.js` · `tests/wifi.test.js` เหลือเฉพาะ test ข้อความใน `robot.ino` และตรวจว่าหน้าเว็บไม่มี WiFi
+- งานบน `feature/task-5-imu` ที่ยังไม่ commit (แก้ bug 1, 3, 4, 6, 7 · `tools/eval-drone.js` · บันทึก) เก็บไว้ใน `git stash` ชื่อ "task-5-imu: bug fixes 1,3,4,6,7 + drone eval + notes (2026-12-02)"

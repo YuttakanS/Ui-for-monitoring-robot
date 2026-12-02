@@ -225,5 +225,5 @@ test('robot.ino: MODE <1|2|3> switches the output and is answered with "# MODE <
   assert.match(INO, /if \(sscanf\(buf, "MODE %d", &num\) == 1\) \{\s*if \(num >= 1 && num <= 3\) mode = num;\s*out\.print\("# MODE "\); out\.println\(mode\);/);
   assert.match(INO, /int mode = 2;/);
   var page = fs.readFileSync(path.join(__dirname, '..', 'web', 'js', 'calib-page.js'), 'utf8');
-  assert.equal(page.split("send('MODE 3\\n');").length - 1, 2, 'calibrate page sends MODE 3 on serial and WiFi connect');
+  assert.equal(page.split("send('MODE 3\\n');").length - 1, 1, 'calibrate page sends MODE 3 on serial connect');
 });
