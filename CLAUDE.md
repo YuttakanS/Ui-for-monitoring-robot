@@ -2,7 +2,7 @@
 
 หุ่นยนต์ทรงพีระมิดหาตำแหน่งตัวเองจาก **LED 9 ดวง** ที่กระพริบคนละความถี่ โดยใช้ **photodiode 3 ตัว** บนหุ่น
 firmware บน **Pico W** แยกสัญญาณของแต่ละ LED (demodulate) แล้วประมาณ x, y, yaw และ z ด้วย **EKF**
-หน้าเว็บแสดงผลผ่าน USB serial หรือ WiFi
+หน้าเว็บแสดงผลผ่าน USB serial (WiFi ปิดใน branch `feature/task-7-no-wifi` ดูหัวข้อสถานะ)
 
 - ประวัติการตัดสินใจและผลการทดลองทั้งหมดอยู่ที่ `docs/project-log.md` ให้อ่านเฉพาะเมื่อต้องรู้ว่า "ทำไม" ค่านั้นเป็นแบบนี้ **ห้ามเขียนประวัติเพิ่มในไฟล์นี้**
 - คำอธิบาย firmware อยู่ที่ `docs/firmware-explained.md` ผลการวัดบนบอร์ดอยู่ที่ `firmware/robot/README.md`
@@ -11,7 +11,6 @@ firmware บน **Pico W** แยกสัญญาณของแต่ละ L
 ```bash
 npm test                          # test ทั้งหมด (Node built-in, ไม่มี dependency) ต้องผ่านก่อน commit
 npm run models                    # สร้างโมเดล 3D ใน web/models/ ใหม่
-node tools/fake-robot.js 8080     # หุ่นจำลอง แล้วให้หน้าเว็บต่อ WiFi ไปที่ 127.0.0.1:8080
 ```
 - หน้าเว็บ: เปิด `web/index.html` หรือ `web/calibrate.html` ใน Chrome/Edge (ใช้ Web Serial) ไม่มีขั้นตอน build
 - Firmware: compile ได้ด้วย `arduino-cli` (มากับ Arduino IDE บน Windows ที่ `%LOCALAPPDATA%\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe`, `--fqbn rp2040:rp2040:rpipicow`, core rp2040 6.4.0) ให้ compile ในสำเนาชั่วคราวที่มี `wifi_secrets.h` **ผู้ใช้เป็นคน upload และทดสอบบนบอร์ดเสมอ**
@@ -20,16 +19,15 @@ node tools/fake-robot.js 8080     # หุ่นจำลอง แล้วใ�
 | path | หน้าที่ |
 |---|---|
 | `web/js/monitor.js` | หน้า Position Monitor: parse serial, แผนที่, 3D, กราฟเวลา, CSV (ส่วน pure logic ใช้ใน Node ได้) |
-| `web/js/calib-model.js` | **แบบจำลองแสงของ firmware ใน JS** + การ fit ค่า calibrate (ใช้ร่วมกับ test และ fake-robot) |
+| `web/js/calib-model.js` | **แบบจำลองแสงของ firmware ใน JS** + การ fit ค่า calibrate (ใช้ร่วมกับ test) |
 | `web/js/calib-page.js` | หน้า Calibrate |
-| `web/js/wifi-link.js` | WiFi: SSE `GET /events` + `GET /cmd?c=` ที่ `192.168.42.1` |
 | `firmware/robot/robot.ino` | firmware (โฟลเดอร์ต้องชื่อเดียวกับ `.ino`) · `wifi_secrets.h` อยู่ใน gitignore commit แค่ `.example.h` |
-| `tools/` | `fake-robot.js`, `models-src/build_models.js` (`test_area.ma` เป็นฉาก Maya เก่า ไม่ใช้แล้ว) |
+| `tools/` | `models-src/build_models.js` (`test_area.ma` เป็นฉาก Maya เก่า ไม่ใช้แล้ว) |
 | `data/<YYYY-MM-DD>/` | ข้อมูลดิบที่วัดได้ **ห้ามแก้ไฟล์เดิม** ให้เพิ่มไฟล์ใหม่เท่านั้น |
 | `web/vendor/` | three.js **ห้ามแก้** |
 
 ## Invariants (ห้ามทำผิด, test ส่วนใหญ่ตรวจให้)
-1. **ค่าคงที่ต้องตรงกันระหว่าง `robot.ino` ↔ `calib-model.js` ↔ `monitor.js` ↔ `fake-robot.js`**: `p`/`P`, `LED_NUM`/`ROW_LED`, `LED_ON`/`LEDS`, `PtxGamma`, `PD_GAIN`, `RSS_OFFSET`, `m`/`M`, `be`/`BETA`, `Fref`, `LED_USE_K`, กฎ `lowPd()` และ `selectLeds()` ถ้าแก้ฝั่งหนึ่ง ต้องแก้ทุกฝั่งใน commit เดียวกัน แล้วรัน `npm test`
+1. **ค่าคงที่ต้องตรงกันระหว่าง `robot.ino` ↔ `calib-model.js` ↔ `monitor.js`**: `p`/`P`, `LED_NUM`/`ROW_LED`, `LED_ON`/`LEDS`, `PtxGamma`, `PD_GAIN`, `RSS_OFFSET`, `m`/`M`, `be`/`BETA`, `Fref`, `LED_USE_K`, กฎ `lowPd()` และ `selectLeds()` ถ้าแก้ฝั่งหนึ่ง ต้องแก้ทุกฝั่งใน commit เดียวกัน แล้วรัน `npm test`
 2. **รูปแบบ serial**: `Quadrant <n>: <x cm>, <y cm>, <yaw°>[, <z cm>]` ค่าที่ 3 คือ yaw ของหุ่น (±180) ถ้าไม่มี z ให้ถือว่า z = 0 คำตอบของคำสั่งขึ้นต้นด้วย `# ` บรรทัด RSS (27 ค่า) ให้ข้ามโดยไม่นับเป็น error
 3. **CSV export เป็นค่าดิบเสมอ** (cm ตามที่ firmware ส่ง, ไม่ shift z) header บน `main`: `timestamp_iso,t_ms,quadrant,x,y,incidence_angle_deg,source,z` ห้ามเปลี่ยนชื่อหรือลำดับคอลัมน์โดยไม่ถาม (ชื่อ `incidence_angle_deg` ผิดความหมายแต่ต้องคงไว้)
 4. **หน่วย**: firmware และข้อมูลภายในใช้ cm ส่วน dropdown หน่วยแปลงแค่ตอนแสดงผล `calib-model.js` และ `robot.ino` ใช้ m
@@ -53,6 +51,7 @@ LED สูงจาก photodiode 92 cm · แกน x ห่าง ±50 cm · *
 - รอบอัปเดต 20 Hz (ring buffer, demod ทุก 1250 ตัวอย่าง) · baud 115200
 
 ## สถานะและปัญหาที่รู้แล้ว (อัปเดตทุกครั้งที่สถานะเปลี่ยน ให้แทนที่ข้อความเดิม อย่าเพิ่มต่อท้าย)
+- **`feature/task-7-no-wifi` (2026-12-02): อาจารย์ต้องการ 9 LED แบบไม่มี WiFi** แตกจาก `main` ตั้ง `USE_WIFI 0` (โค้ด WiFi ยังอยู่ใน `.ino`) ลบปุ่ม/ช่องที่อยู่ WiFi, `wifi-link.js`, `fake-robot.js` · compile ผ่านทั้ง Pico และ Pico W ไม่ต้องมี `wifi_secrets.h` · ยังไม่ได้ upload ทดสอบบนบอร์ด
 - `main` = 9 LED, **ไม่มี tilt** (revert เมื่อ 2026-11-26) งาน pitch/roll อยู่ใน `feature/task-3-tilt-9led`, `feature/task-4-pd-error-budget`, `feature/task-3-tilt-pc` **ห้ามเปิด `ESTIMATE_TILT` หรือ merge งาน tilt** จนกว่าแบบจำลองจะคลาด ≲ 3% และทิศทาง LED คลาด ≲ 2–3°
 - calibrate ล่าสุด: `data/2026-11-25/calib_105643.csv` (บน PC x/y คลาดราว 4 cm) **ยังไม่ได้ยืนยันบนบอร์ด**
 - **PD2 (GP26) สาย/ขั้วต่อหลวม** อ่านได้ 1/4–1/3 ของค่าที่ควรเป็นเป็นบางช่วง firmware ข้าม PD ที่ต่ำด้วย `SKIP_LOW_PD` (`PD_LOW_RATIO = 0.40`) ถ้าข้อมูลดูแปลก ให้สงสัยสายก่อน
@@ -71,7 +70,7 @@ LED สูงจาก photodiode 92 cm · แกน x ห่าง ±50 cm · *
 - **ทุกข้ออ้างเรื่องความแม่นต้องมีตัวเลข**: ระบุว่าได้มาจาก "บน PC (leave-one-out)" หรือ "บนบอร์ด" และข้อมูลไฟล์ไหน อย่าเรียกค่าที่ได้บน PC ว่าใช้งานได้จริง
 - **การ optimize firmware ต้องวัดก่อนและหลัง** ด้วย `TIMING 1` (`# T wait= demod= ekf= total=` เป็น ms) และต้องมี test ใน `tests/firmware-math.test.js` ที่พิสูจน์ว่าผลทางคณิตศาสตร์เท่าเดิม
 - หลังแก้โค้ด ให้รัน `npm test` และรายงานผล ถ้าแก้ firmware ให้ compile ด้วย `arduino-cli` แล้วบอกผู้ใช้ว่าต้อง upload ทดสอบอะไรบ้าง
-- งาน UI ให้ทดสอบกับ `fake-robot.js` ก่อน (`GET /pose?x=&y=&theta=` ตรึงหุ่นไว้ที่ตำแหน่งหนึ่ง)
+- งาน UI ให้ทดสอบด้วยปุ่ม Demo ก่อน (`fake-robot.js` ถูกลบไปพร้อม WiFi ยังอยู่บน `main`)
 - จบงานให้สรุปเป็น bullet สั้น ๆ: ทำอะไรไป, ไฟล์ที่แก้, ผล test, สิ่งที่รอผู้ใช้ทำ
 - เมื่อผู้ใช้ตัดสินใจเรื่องใหม่ ให้แก้หัวข้อ "สถานะ" หรือ "Invariants" ในไฟล์นี้ (สั้น ๆ) และเพิ่มรายละเอียดลง `docs/project-log.md`
 

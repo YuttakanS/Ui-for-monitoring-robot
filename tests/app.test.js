@@ -73,7 +73,7 @@ test('parseLine keeps the quadrant the board sent', function () {
 });
 
 test('robot.ino prints the line parseLine reads: Quadrant <n>: x, y, heading, z', function () {
-  // (out = USB serial + WiFi since task #3)
+  // (out = USB serial, + WiFi with USE_WIFI 1)
   assert.match(INO, /out\.print\("Quadrant "\); out\.print\(q\); out\.print\(": "\);\s*out\.print\(xcm\); out\.print\(", "\);\s*out\.print\(ycm\); out\.print\(", "\);\s*out\.print\(deg\); out\.print\(", "\);\s*out\.println\(zcm\);/);
   // same quadrant numbering as quadrantOf()
   assert.match(INO, /int q = \(xcm >= 0\) \? \(ycm >= 0 \? 1 : 4\) : \(ycm >= 0 \? 2 : 3\);/);
