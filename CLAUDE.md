@@ -1,8 +1,8 @@
 # CLAUDE.md
 
 หุ่นยนต์ทรงพีระมิดหาตำแหน่งตัวเองจาก **LED 9 ดวง** ที่กระพริบคนละความถี่ โดยใช้ **photodiode 3 ตัว** บนหุ่น
-firmware บน **Pico W** แยกสัญญาณของแต่ละ LED (demodulate) แล้วประมาณ x, y, yaw และ z ด้วย **EKF**
-หน้าเว็บแสดงผลผ่าน USB serial (WiFi ปิดใน branch `feature/task-7-no-wifi` ดูหัวข้อสถานะ)
+firmware บน **Pico / Pico W** แยกสัญญาณของแต่ละ LED (demodulate) แล้วประมาณ x, y, yaw และ z ด้วย **EKF**
+หน้าเว็บแสดงผลผ่าน **USB serial อย่างเดียว** (ไม่มี WiFi ตั้งแต่ PR #17)
 
 - ประวัติการตัดสินใจและผลการทดลองทั้งหมดอยู่ที่ `docs/project-log.md` ให้อ่านเฉพาะเมื่อต้องรู้ว่า "ทำไม" ค่านั้นเป็นแบบนี้ **ห้ามเขียนประวัติเพิ่มในไฟล์นี้**
 - คำอธิบาย firmware อยู่ที่ `docs/firmware-explained.md` ผลการวัดบนบอร์ดอยู่ที่ `firmware/robot/README.md`
@@ -13,7 +13,7 @@ npm test                          # test ทั้งหมด (Node built-in, �
 npm run models                    # สร้างโมเดล 3D ใน web/models/ ใหม่
 ```
 - หน้าเว็บ: เปิด `web/index.html` หรือ `web/calibrate.html` ใน Chrome/Edge (ใช้ Web Serial) ไม่มีขั้นตอน build
-- Firmware: compile ได้ด้วย `arduino-cli` (มากับ Arduino IDE บน Windows ที่ `%LOCALAPPDATA%\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe`, `--fqbn rp2040:rp2040:rpipicow`, core rp2040 6.4.0) ให้ compile ในสำเนาชั่วคราวที่มี `wifi_secrets.h` **ผู้ใช้เป็นคน upload และทดสอบบนบอร์ดเสมอ**
+- Firmware: compile ได้ด้วย `arduino-cli` (มากับ Arduino IDE บน Windows ที่ `%LOCALAPPDATA%\Programs\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe`, `--fqbn rp2040:rp2040:rpipico` หรือ `rpipicow`, core rp2040 6.4.0) ให้ compile ในสำเนาชั่วคราว (ต้องมี `wifi_secrets.h` เฉพาะเมื่อ `USE_WIFI 1`) **ผู้ใช้เป็นคน upload และทดสอบบนบอร์ดเสมอ**
 
 ## โครงสร้าง
 | path | หน้าที่ |
@@ -47,12 +47,12 @@ LED สูงจาก photodiode 92 cm · แกน x ห่าง ±50 cm · *
 - หุ่นเป็นพีระมิดฐานสามเหลี่ยม หน้าเอียง 35° ทำให้ normal ของ PD ทำมุม `be = 55°` จากพื้น ฐานกว้าง 8.7 cm · PD0/1/2 = GP28/27/26
 - yaw 0° = PD1 หันไป +X ค่าบวก = ตามเข็มนาฬิกา (ยังไม่ยืนยันกับหุ่นจริง ปรับที่ `HEADING_SIGN`/`HEADING_OFFSET`)
 - คานเหล็กหนา 3 cm อยู่ใต้แถว y = ±51.5 จุดที่วางบนคานให้กรอก z ฐานหุ่น = 3 ตอน calibrate
-- คำสั่ง serial/WiFi: `MODE <1|2|3>` (1 = RSS, 2 = พิกัด (ค่าเริ่มต้น), 3 = ทั้งสองอย่าง) · `LED <n> <0|1>` · `USE <k>` (ใช้ LED ที่แรงที่สุด k ดวง, ค่าเริ่มต้น 6) · `TIMING <0|1>` · `WIFI`
+- คำสั่ง serial: `MODE <1|2|3>` (1 = RSS, 2 = พิกัด (ค่าเริ่มต้น), 3 = ทั้งสองอย่าง) · `LED <n> <0|1>` · `USE <k>` (ใช้ LED ที่แรงที่สุด k ดวง, ค่าเริ่มต้น 6) · `TIMING <0|1>` (`WIFI` ใช้ได้เฉพาะ `USE_WIFI 1`)
 - รอบอัปเดต 20 Hz (ring buffer, demod ทุก 1250 ตัวอย่าง) · baud 115200
 
 ## สถานะและปัญหาที่รู้แล้ว (อัปเดตทุกครั้งที่สถานะเปลี่ยน ให้แทนที่ข้อความเดิม อย่าเพิ่มต่อท้าย)
-- **`feature/task-7-no-wifi` (2026-12-02): อาจารย์ต้องการ 9 LED แบบไม่มี WiFi** แตกจาก `main` ตั้ง `USE_WIFI 0` (โค้ด WiFi ยังอยู่ใน `.ino`) ลบปุ่ม/ช่องที่อยู่ WiFi, `wifi-link.js`, `fake-robot.js` · compile ผ่านทั้ง Pico และ Pico W ไม่ต้องมี `wifi_secrets.h` · ยังไม่ได้ upload ทดสอบบนบอร์ด
-- `main` = 9 LED, **ไม่มี tilt** (revert เมื่อ 2026-11-26) งาน pitch/roll อยู่ใน `feature/task-3-tilt-9led`, `feature/task-4-pd-error-budget`, `feature/task-3-tilt-pc` **ห้ามเปิด `ESTIMATE_TILT` หรือ merge งาน tilt** จนกว่าแบบจำลองจะคลาด ≲ 3% และทิศทาง LED คลาด ≲ 2–3°
+- **ไม่มี WiFi บน `main` (อาจารย์ต้องการ, PR #17 merge 2026-12-02):** `USE_WIFI 0` (โค้ด WiFi ยังอยู่ใต้ `#if USE_WIFI` ใน `.ino`) หน้าเว็บไม่มีปุ่ม/ช่องที่อยู่ WiFi · `wifi-link.js`, `fake-robot.js` ถูกลบ (ยังอยู่ใน history และ `feature/task-5-imu`) · **ห้ามเพิ่ม WiFi กลับโดยไม่ถาม** · firmware ฉบับนี้ยังไม่ได้ upload ทดสอบบนบอร์ด · `feature/task-5-imu` ยังมี WiFi ถ้าจะ merge ต้องเอา WiFi ออกก่อน
+- `main` = 9 LED, **ไม่มี tilt, ไม่มี WiFi** (revert เมื่อ 2026-11-26) งาน pitch/roll อยู่ใน `feature/task-3-tilt-9led`, `feature/task-4-pd-error-budget`, `feature/task-3-tilt-pc` **ห้ามเปิด `ESTIMATE_TILT` หรือ merge งาน tilt** จนกว่าแบบจำลองจะคลาด ≲ 3% และทิศทาง LED คลาด ≲ 2–3°
 - calibrate ล่าสุด: `data/2026-11-25/calib_105643.csv` (บน PC x/y คลาดราว 4 cm) **ยังไม่ได้ยืนยันบนบอร์ด**
 - **PD2 (GP26) สาย/ขั้วต่อหลวม** อ่านได้ 1/4–1/3 ของค่าที่ควรเป็นเป็นบางช่วง firmware ข้าม PD ที่ต่ำด้วย `SKIP_LOW_PD` (`PD_LOW_RATIO = 0.40`) ถ้าข้อมูลดูแปลก ให้สงสัยสายก่อน
 - จุดบนคาน (y = ±50) ทำให้แบบจำลองคลาดเพิ่ม (สาเหตุยังไม่รู้: แสงสะท้อน / ขอบ FoV / สาย) ตัดสาเหตุ "หุ่นเอียง" ออกแล้ว
@@ -70,7 +70,7 @@ LED สูงจาก photodiode 92 cm · แกน x ห่าง ±50 cm · *
 - **ทุกข้ออ้างเรื่องความแม่นต้องมีตัวเลข**: ระบุว่าได้มาจาก "บน PC (leave-one-out)" หรือ "บนบอร์ด" และข้อมูลไฟล์ไหน อย่าเรียกค่าที่ได้บน PC ว่าใช้งานได้จริง
 - **การ optimize firmware ต้องวัดก่อนและหลัง** ด้วย `TIMING 1` (`# T wait= demod= ekf= total=` เป็น ms) และต้องมี test ใน `tests/firmware-math.test.js` ที่พิสูจน์ว่าผลทางคณิตศาสตร์เท่าเดิม
 - หลังแก้โค้ด ให้รัน `npm test` และรายงานผล ถ้าแก้ firmware ให้ compile ด้วย `arduino-cli` แล้วบอกผู้ใช้ว่าต้อง upload ทดสอบอะไรบ้าง
-- งาน UI ให้ทดสอบด้วยปุ่ม Demo ก่อน (`fake-robot.js` ถูกลบไปพร้อม WiFi ยังอยู่บน `main`)
+- งาน UI ให้ทดสอบด้วยปุ่ม Demo ก่อน (ไม่มีหุ่นจำลองแล้ว `fake-robot.js` ถูกลบไปพร้อม WiFi)
 - จบงานให้สรุปเป็น bullet สั้น ๆ: ทำอะไรไป, ไฟล์ที่แก้, ผล test, สิ่งที่รอผู้ใช้ทำ
 - เมื่อผู้ใช้ตัดสินใจเรื่องใหม่ ให้แก้หัวข้อ "สถานะ" หรือ "Invariants" ในไฟล์นี้ (สั้น ๆ) และเพิ่มรายละเอียดลง `docs/project-log.md`
 
