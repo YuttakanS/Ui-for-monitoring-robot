@@ -544,6 +544,46 @@ pitch / roll).
 Compiled with arduino-cli (rp2040 core 6.4.0, Pico W): 374 KB flash, 120 KB
 RAM. **Not run on the board yet.**
 
+## Towards a drone: more tilt and height (2026-12-02, on the PC only)
+The robot has to tilt because the system is meant to go on a drone later.
+`node tools/eval-drone.js` asks how far the light model carries, with the
+firmware's constants and the 7 level floor poses of 2026-11-25 / 26.
+
+**Assumption, not measured:** the RSS at a tilted or raised pose is the model
+there times the misfit the real robot showed level on the floor at the same
+x, y. Nobody has measured a tilted or raised robot, so these are a lower bound
+on the error. A robot that holds still; nothing here is about speed.
+
+Tilt at z = 0, x / y error in cm (median / P95):
+
+| Tilt | Level model (no IMU) | Tilt known (IMU) | IMU 2° off |
+|---|---|---|---|
+| 0° | 2.3 / 5.4 | 2.3 / 5.4 | 2.9 / 6.0 |
+| 10° | 7.6 / 12.1 | 2.9 / 6.0 | 3.1 / 6.4 |
+| 20° | 15.2 / 21.7 | 3.3 / 6.2 | 3.2 / 6.5 |
+| 30° | 24.4 / 33.9 | 3.2 / 6.3 | 3.4 / 6.6 |
+| 40° | 35.5 / 47.1 | 3.3 / 6.8 | 3.6 / 7.1 |
+
+Height, robot level, error in cm:
+
+| z | x / y median / P95 | z median / max | LEDs all 3 photodiodes see (model) |
+|---|---|---|---|
+| 0 | 2.3 / 5.4 | 2.7 / 5.2 | 8.9 of 9 |
+| 20 | 1.8 / 3.7 | 1.9 / 4.1 | |
+| 40 | 1.6 / 3.4 | 1.6 / 3.2 | |
+| 50 | 2.9 / 4.3 | 1.7 / 2.2 | 5.2 of 9 |
+| 60 | 4.2 / 5.2 | 1.4 / 2.5 | |
+
+- Without the tilt in the model x / y move 0.7–0.9 cm per degree; with it they
+  stay near 3 cm up to 40°, and a 2° IMU error costs about 0.3 cm.
+- Higher up z shows more strongly (RSS changes 1.1 % per cm at z = 0, 2.4 % at
+  50 cm) but fewer LEDs are in view; above about 40 cm x / y get worse. At
+  z = 50 cm tilted 30° some places have a single LED seen by all three
+  photodiodes. A drone needs a denser or wider LED grid, or to stay low.
+- z comes from absolute brightness: every LED 5 % brighter than calibrated
+  reads about 2 cm higher at z = 20 cm (1.3 cm at 40 cm).
+- `TILT_MAX` (25°) only limits tilt solved from the light, not the IMU path.
+
 ## Notes
 - **z depends on `PtxGamma` being right.** A brighter LED looks like a closer
   one, so a gamma error shows up as height: in a host simulation, LEDs 10 %

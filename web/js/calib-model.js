@@ -504,7 +504,7 @@
     var deg = 180 / Math.PI, nVal = rows.length * (skip >= 0 ? N_PD - 1 : N_PD);
     return {
       x: best.q[0] * 100, y: best.q[1] * 100, z: useZ ? best.q[3] * 100 : 0,
-      theta: th * deg, rms: Math.sqrt(best.cost / (rows.length * N_PD)),
+      theta: th * deg, rms: Math.sqrt(best.cost / nVal),   // over the values used (a skipped PD is not one)
       pitch: useTilt ? best.q[iT] * deg : 0, roll: useTilt ? best.q[iT + 1] * deg : 0,
       nValues: nVal, nUnknowns: best.q.length
     };

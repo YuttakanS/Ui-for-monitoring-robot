@@ -205,8 +205,9 @@
     el.bar.style.width = '0';
     if (msg) el.recText.textContent = msg;
   }
+  // a demo point replaces only a demo point, so it never overwrites a real one
   function addPoint(pt) {
-    var i = state.points.findIndex(function (q) { return T.samePoint(q, pt); });
+    var i = state.points.findIndex(function (q) { return !q.demo === !pt.demo && T.samePoint(q, pt); });
     if (i >= 0) state.points[i] = pt; else state.points.push(pt);
     return i >= 0;
   }
@@ -239,8 +240,9 @@
     if (!state.points.length) el.pointCount.textContent = '';
     el.pointEmpty.hidden = state.points.length > 0;
     el.clear.disabled = !state.points.length;
-    // nothing simulated leaves the page as a result
-    var real = has && !pts.some(function (p) { return p.demo; });
+    // nothing simulated leaves the page: no export while any demo point exists,
+    // shown or hidden by "floor only" (the raw-data export writes all points)
+    var real = has && !state.points.some(function (p) { return p.demo; });
     el.expResult.disabled = el.expPoints.disabled = !real;
     el.sumGrid.hidden = !has;
     el.chart.hidden = el.legend.hidden = !has;
@@ -274,7 +276,7 @@
       return tr;
     });
     el.table.replaceChildren.apply(el.table, rows);
-    renderSummary(res.summary, !real);
+    renderSummary(res.summary, pts.some(function (p) { return p.demo; }));
     renderChart(res.rows);
   }
 
@@ -369,10 +371,10 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
   }
   el.expPoints.addEventListener('click', function () {
-    download(T.pointsToCsv(state.points), 'ra_tilt_points_' + stamp(new Date()) + '.csv');
+    download(T.pointsToCsv(state.points.filter(function (p) { return !p.demo; })), 'ra_tilt_points_' + stamp(new Date()) + '.csv');
   });
   el.expResult.addEventListener('click', function () {
-    if (!state.result) return;
+    if (!state.result || state.points.some(function (p) { return p.demo; })) return;
     download(T.resultsToCsv(state.result, kUsed()), 'ra_tilt_result_' + stamp(new Date()) + '.csv');
   });
   el.imp.addEventListener('change', function () {

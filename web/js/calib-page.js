@@ -44,8 +44,14 @@
   function isLit(led) { return state.lit.indexOf(led) >= 0; }
 
   try { state.poses = JSON.parse(localStorage.getItem(STORE) || '[]') || []; } catch (e) { state.poses = []; }
+  // Poses recorded in Demo carry demo: true. They are not stored, not
+  // exported, never replace a measured pose, go when Demo stops, and while
+  // there are any the fit uses only them (the demo's made-up gammas) and the
+  // firmware line cannot be copied.
+  function realPoses() { return state.poses.filter(function (p) { return !p.demo; }); }
+  function demoPoses() { return state.poses.filter(function (p) { return p.demo; }); }
   function savePoses() {
-    try { localStorage.setItem(STORE, JSON.stringify(state.poses)); } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(STORE, JSON.stringify(realPoses())); } catch (e) { /* storage unavailable */ }
   }
 
   function showNotice(text) { el.noticeText.textContent = text || ''; el.notice.hidden = !text; }
@@ -289,7 +295,8 @@
     var r = state.rec;
     var avg = C.averageRss(r.lines);
     var pose = { x: r.pose.x, y: r.pose.y, theta: r.pose.theta, z: r.pose.z, n: avg.n, spread: avg.spread, rss: avg.rss };
-    var i = state.poses.findIndex(function (p) { return samePose(p, pose); });
+    if (state.source === 'demo') pose.demo = true;
+    var i = state.poses.findIndex(function (p) { return !p.demo === !pose.demo && samePose(p, pose); });
     if (i >= 0) state.poses[i] = pose; else state.poses.push(pose);
     savePoses();
     var warn = C.checkPose(pose.rss, state.lit);
@@ -366,7 +373,8 @@
       tr.appendChild(td(p.n ? String(p.n) : '—'));
       tr.appendChild(td(p.spread !== undefined ? pct(p.spread) : '—', p.spread > SPREAD_MAX ? 'bad' : ''));
       var w = warnText(p);
-      tr.appendChild(td(w || '—', w ? 'bad' : ''));
+      if (p.demo) w = 'จำลอง (Demo)' + (w ? ', ' + w : '');
+      tr.appendChild(td(w || '—', w && !p.demo ? 'bad' : ''));
       var c = document.createElement('td'), b = document.createElement('button');
       b.type = 'button'; b.className = 'btn small'; b.textContent = 'ลบ';
       b.addEventListener('click', function () { state.poses.splice(i, 1); savePoses(); renderAll(); });
@@ -376,7 +384,8 @@
     el.poses.replaceChildren.apply(el.poses, rows);
     el.poseEmpty.hidden = state.poses.length > 0;
     el.poseCount.textContent = state.poses.length ? '(' + state.poses.length + ' จุด)' : '';
-    el.exp.disabled = el.clear.disabled = !state.poses.length;
+    el.clear.disabled = !state.poses.length;
+    el.exp.disabled = !state.poses.length || demoPoses().length > 0;   // nothing simulated leaves the page
   }
 
   function renderFit() {
@@ -390,7 +399,8 @@
     }
     // gamma together with PD_GAIN and RSS_OFFSET (fixed at the firmware
     // values when there are too few poses to fit them)
-    var fit = C.fitModel(state.poses, { leds: state.lit }), res = fit.leds;
+    var demo = demoPoses(), used = demo.length ? demo : state.poses;
+    var fit = C.fitModel(used, { leds: state.lit }), res = fit.leds;
     var rows = [];
     // show in LED number order
     for (var led = 0; led < C.N_LED; led++) {
@@ -414,9 +424,10 @@
       rows.push(tr);
     }
     el.fit.replaceChildren.apply(el.fit, rows);
-    el.fwLine.textContent = C.firmwareLines(fit) + (fit.fitted ? '' :
+    el.fwLine.textContent = (demo.length ? '// ข้อมูลจำลอง (Demo) ' + demo.length + ' จุด: ห้ามใส่ใน firmware (จุดที่วัดจริงไม่ได้ใช้ในการคำนวณนี้)\n' : '') +
+      C.firmwareLines(fit) + (fit.fitted ? '' :
       '\n// PD_GAIN / RSS_OFFSET: ค่าเดิมใน firmware (ต้องมีอย่างน้อย 4 จุดจึงจะคำนวณใหม่)');
-    el.copy.disabled = false;
+    el.copy.disabled = demo.length > 0;
   }
 
   function renderAll() { renderPoses(); renderPresets(); renderFit(); }
@@ -427,7 +438,8 @@
     return d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
   }
   el.exp.addEventListener('click', function () {
-    var blob = new Blob([C.posesToCsv(state.poses)], { type: 'text/csv;charset=utf-8' });
+    if (demoPoses().length) return;
+    var blob = new Blob([C.posesToCsv(realPoses())], { type: 'text/csv;charset=utf-8' });
     var url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = 'ra_calib_' + stamp(new Date()) + '.csv';
     document.body.appendChild(a); a.click(); a.remove();
@@ -439,7 +451,7 @@
     f.text().then(function (text) {
       var r = C.csvToPoses(text);
       r.poses.forEach(function (p) {
-        var i = state.poses.findIndex(function (q) { return samePose(q, p); });
+        var i = state.poses.findIndex(function (q) { return !q.demo && samePose(q, p); });
         if (i >= 0) state.poses[i] = p; else state.poses.push(p);
       });
       savePoses(); renderAll();
@@ -605,8 +617,9 @@
   function stopDemo() {
     clearInterval(demoTimer); demoTimer = null;
     state.demoTruth = null;
+    state.poses = realPoses();   // simulated poses go with the demo
     setSource('idle');
-    renderFit();
+    renderAll();
   }
   el.demo.addEventListener('click', function () { if (state.source === 'demo') stopDemo(); else startDemo(); });
 

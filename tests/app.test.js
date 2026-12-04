@@ -333,3 +333,20 @@ test('I18N: every language has the same keys and the same {n} placeholders', fun
   assert.equal(A.translate('xx', 'connect'), base.connect);   // unknown language: Thai
   assert.equal(A.translate('en', 'no-such-key'), 'no-such-key');
 });
+
+test('rssToAverage: only recent cycles, same LEDs lit, robot near the newest pose (bug review #7)', function () {
+  function rss(lit) { var r = []; for (var i = 0; i < 9; i++) r.push(lit[i] ? 0.1 : 0, lit[i] ? 0.1 : 0, lit[i] ? 0.1 : 0); return r; }
+  var all = rss([1, 1, 1, 1, 1, 1, 1, 1, 1]), oneOff = rss([1, 1, 1, 1, 0, 1, 1, 1, 1]);
+  function e(o) { return Object.assign({ rss: all, x: 0, y: 0, z: 0, a: 0, t: 1000 }, o); }
+  assert.deepEqual(A.rssToAverage([]), []);
+  assert.equal(A.rssToAverage([e({ t: 800 }), e({ t: 900 }), e({})]).length, 3);
+  // LED 4 switched off: the cycles from before read it, the newest does not
+  assert.equal(A.rssToAverage([e({ t: 900 }), e({ rss: oneOff })]).length, 1);
+  // old cycles (link dropped and came back)
+  assert.equal(A.rssToAverage([e({ t: -1000 }), e({})]).length, 1);
+  // robot moved in x / y, in z, or turned
+  assert.equal(A.rssToAverage([e({ x: 2 }), e({})]).length, 1);
+  assert.equal(A.rssToAverage([e({ z: 3 }), e({})]).length, 1);
+  assert.equal(A.rssToAverage([e({ a: 5 }), e({})]).length, 1);
+  assert.equal(A.rssToAverage([e({ a: 179 }), e({ a: -179 })]).length, 2);   // across +-180
+});

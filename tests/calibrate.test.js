@@ -329,6 +329,17 @@ test('lowPd: PD 2 at (-25, -25) is left out, no photodiode at the good poses (20
   var all = C.solvePose(p.rss), skip = C.solvePose(p.rss, { skipPd: 2 });
   assert.ok(Math.hypot(all.x + 25, all.y + 25) > 30, 'with PD 2 the pose is far off');
   assert.ok(Math.hypot(skip.x + 25, skip.y + 25) < 6, 'without PD 2: ' + skip.x + ', ' + skip.y);
+  // rms over the values used: the skipped photodiode is not one of them (bug review #6)
+  var se = 0, n = 0;
+  for (var row = 0; row < C.N_LED; row++) {
+    if (p.rss[row * 3] + p.rss[row * 3 + 1] + p.rss[row * 3 + 2] === 0) continue;
+    for (var l = 0; l < 2; l++) {
+      var d = p.rss[row * 3 + l] - C.predictRss(row, l, skip.x / 100, skip.y / 100, skip.z / 100, skip.theta * Math.PI / 180);
+      se += d * d; n++;
+    }
+  }
+  assert.equal(skip.nValues, n);
+  assert.ok(Math.abs(skip.rms - Math.sqrt(se / n)) < 1e-9, skip.rms + ' vs ' + Math.sqrt(se / n));
 });
 
 test('robot.ino leaves out a low photodiode with the same rule as lowPd()', function () {

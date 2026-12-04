@@ -86,6 +86,37 @@ test('openWifi: a failed command does not stop the next ones', async function ()
   assert.equal(sent.length, 2);
 });
 
+test('openWifi: a command that hangs times out and the next one goes (bug review #4)', async function () {
+  var ES = fakeEventSource(), sent = [], signals = [];
+  var link = W.openWifi('h', {
+    EventSource: ES, cmdTimeout: 20,
+    fetch: function (url, o) {
+      sent.push(url); signals.push(o.signal);
+      return sent.length === 1 ? new Promise(function () {}) : Promise.resolve({});   // the first never answers
+    }
+  });
+  await link.send('LED 1 1\nLED 2 1');
+  assert.equal(sent.length, 2);
+  assert.equal(signals[0].aborted, true, 'the hung request is aborted');
+});
+
+test('openWifi: close() aborts the command in flight and drops the queue (bug review #4)', async function () {
+  var ES = fakeEventSource(), sent = [], signals = [];
+  var link = W.openWifi('h', {
+    EventSource: ES, cmdTimeout: 60000,
+    fetch: function (url, o) { sent.push(url); signals.push(o.signal); return new Promise(function () {}); }
+  });
+  var done = link.send('LED 1 0\nLED 2 0\nLED 3 0');
+  await new Promise(function (r) { setTimeout(r, 5); });
+  assert.equal(sent.length, 1);
+  link.close();
+  await done;                                                // settles without waiting for the timeout
+  assert.equal(sent.length, 1, 'queued commands are not sent after close');
+  assert.equal(signals[0].aborted, true);
+  await link.send('LED 4 1');
+  assert.equal(sent.length, 1, 'nothing is sent on a closed link');
+});
+
 /* ---------- fake robot over real HTTP ---------- */
 
 function startRobot() {

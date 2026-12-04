@@ -14,6 +14,7 @@
 
   var DEFAULT_HOST = '192.168.42.1';   // WIFI_IP in robot.ino
   var STORE = 'ra.wifi.host';
+  var CMD_TIMEOUT = 3000;              // ms before a command is given up
 
   // "192.168.42.1", "http://192.168.42.1/", "robot.local:8080" ->
   // "http://192.168.42.1" etc. (no path). Empty -> the default address.
@@ -39,7 +40,8 @@
   //   onOpen()        connected (again: EventSource reconnects by itself)
   //   onError(state)  'retrying' (dropped or not reachable yet; trying again)
   //                   or 'closed' (gave up, e.g. not the robot)
-  //   EventSource / fetch: stand-ins for the tests
+  //   cmdTimeout      ms before a command is given up (default CMD_TIMEOUT)
+  //   EventSource / fetch / AbortController: stand-ins for the tests
   // Returns { base, send(text), close() }. send() takes text with one or more
   // lines (as written to serial) and sends them one at a time, in order.
   function openWifi(host, handlers) {
@@ -59,19 +61,45 @@
       if (closed || !h.onError) return;
       h.onError(es.readyState === 2 ? 'closed' : 'retrying');   // 2 = EventSource.CLOSED
     };
-    var chain = Promise.resolve();
+    // Commands go one at a time. Each one gives up after cmdTimeout ms, so a
+    // request that hangs does not hold back the ones after it; close() aborts
+    // the one in flight and drops the queue, so nothing from this link reaches
+    // the board after a disconnect (or after the commands of a new link).
+    var cmdTimeout = h.cmdTimeout || CMD_TIMEOUT;
+    var AC = h.AbortController || (typeof AbortController !== 'undefined' ? AbortController : null);
+    var chain = Promise.resolve(), inFlight = null;
+    function sendOne(line) {
+      if (closed) return Promise.resolve();
+      var ac = AC ? new AC() : null, timer, stop;
+      var cut = new Promise(function (resolve, reject) {
+        stop = reject;
+        timer = setTimeout(function () { reject(new Error('timeout')); }, cmdTimeout);
+      });
+      var mine = { ac: ac, stop: stop };
+      inFlight = mine;
+      var req = fetchFn(cmdUrl(base, line), { cache: 'no-store', signal: ac ? ac.signal : undefined });
+      return Promise.race([req, cut]).finally(function () {
+        clearTimeout(timer);
+        if (ac) ac.abort();            // after a timeout: stop the request too
+        if (inFlight === mine) inFlight = null;
+      });
+    }
     return {
       base: base,
       send: function (text) {
+        if (closed) return chain;
         String(text).split(/\r?\n/).forEach(function (line) {
           if (!line.trim()) return;
-          chain = chain.then(function () {
-            return fetchFn(cmdUrl(base, line), { cache: 'no-store' });
-          }).catch(function () { /* robot not reachable: the event stream reports it */ });
+          chain = chain.then(function () { return sendOne(line); })
+            .catch(function () { /* robot not reachable or timed out: the event stream reports it */ });
         });
         return chain;
       },
-      close: function () { closed = true; es.close(); }
+      close: function () {
+        closed = true;
+        es.close();
+        if (inFlight) { inFlight.stop(new Error('closed')); inFlight = null; }
+      }
     };
   }
 

@@ -479,8 +479,35 @@
     return n === undefined ? s : s.replace('{n}', function () { return String(n); });
   }
 
+  /* ---------- which buffered RSS cycles to average for the PC tilt ---------- */
+  // buf: cycles { rss (27 values), x, y, z (cm, raw), a (deg), t (ms) }, the
+  // newest last (it is the cycle being solved). Keeps the cycles that
+  //   - are at most RSS_MAX_AGE ms older than the newest (a link that dropped
+  //     and came back does not mix in light from before),
+  //   - have the same LEDs reading anything as the newest (just after an LED
+  //     is switched, averaging with the cycles before would mix in zeros),
+  //   - put the robot within RSS_NEAR_CM (x, y and z) / RSS_NEAR_DEG of the
+  //     newest (the light of a moving robot against its newest pose would
+  //     show a false tilt).
+  var RSS_NEAR_CM = 1.5, RSS_NEAR_DEG = 3, RSS_MAX_AGE = 1000;
+  function litRows(rss) {
+    var s = '';
+    for (var i = 0; i + 2 < rss.length; i += 3) s += rss[i] + rss[i + 1] + rss[i + 2] !== 0 ? '1' : '0';
+    return s;
+  }
+  function rssToAverage(buf) {
+    if (!buf.length) return [];
+    var cur = buf[buf.length - 1], lit = litRows(cur.rss);
+    return buf.filter(function (e) {
+      return cur.t - e.t <= RSS_MAX_AGE && litRows(e.rss) === lit &&
+        Math.hypot(e.x - cur.x, e.y - cur.y, (e.z || 0) - (cur.z || 0)) <= RSS_NEAR_CM &&
+        Math.abs(wrapDeg(e.a - cur.a)) <= RSS_NEAR_DEG;
+    });
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
+      rssToAverage: rssToAverage,
       parseLine: parseLine, isRssLine: isRssLine, robotEuler: robotEuler, robotToWorld: robotToWorld, followCamPose: followCamPose, parseLedAck: parseLedAck, logEntry: logEntry, shownTilt: shownTilt, createLineSplitter: createLineSplitter,
       quadrantOf: quadrantOf, wrapDeg: wrapDeg,
       niceStep: niceStep, niceCeil: niceCeil, fmtTick: fmtTick,
@@ -678,11 +705,11 @@
   // Quadrant line, solves pitch and roll with x, y, yaw and z held where the
   // board put them (RACalib.solveTilt(), calib-model.js). x / y / yaw on
   // screen and in the CSV stay the board's.
-  // Up to RSS_AVG cycles are averaged against noise, but only those where the
-  // board put the robot within RSS_NEAR_CM / RSS_NEAR_DEG of where it is now:
-  // averaging the light of a moving robot against its newest pose would show
-  // a false tilt (the demo moving at ~20 cm/s gave ~0.8 deg).
-  var RSS_AVG = 3, RSS_FRESH = 400, RSS_NEAR_CM = 1.5, RSS_NEAR_DEG = 3;
+  // Up to RSS_AVG cycles are averaged against noise, only those rssToAverage()
+  // keeps: recent, the same LEDs lit, and the robot within RSS_NEAR_CM /
+  // RSS_NEAR_DEG of where it is now (the demo moving at ~20 cm/s gave a
+  // ~0.8 deg false tilt when averaging regardless).
+  var RSS_AVG = 3, RSS_FRESH = 400;
   function feedRss(line) {
     var C2 = window.RACalib, rss = C2 && C2.parseRssLine(line);
     if (!rss) return;
@@ -696,12 +723,10 @@
     if (!state.pcTilt || !C2 || !state.rssLast) return;
     if (s.t - state.rssAt > RSS_FRESH) return;
     // this cycle's RSS line with the pose the board gave for it
-    state.rssBuf.push({ rss: state.rssLast, x: s.x, y: s.y, a: s.angle });
+    state.rssBuf.push({ rss: state.rssLast, x: s.x, y: s.y, z: s.hasZ ? s.zRaw : 0, a: s.angle, t: s.t });
     state.rssLast = null;
     if (state.rssBuf.length > RSS_AVG) state.rssBuf.shift();
-    var near = state.rssBuf.filter(function (e) {
-      return Math.hypot(e.x - s.x, e.y - s.y) <= RSS_NEAR_CM && Math.abs(wrapDeg(e.a - s.angle)) <= RSS_NEAR_DEG;
-    });
+    var near = rssToAverage(state.rssBuf);
     var avg = C2.averageRss(near.map(function (e) { return e.rss; })).rss;
     var r = C2.solveTilt(avg, { x: s.x, y: s.y, z: s.zRaw, theta: s.angle }, { start: state.tiltPrev });
     if (!r || !isFinite(r.pitch) || !isFinite(r.roll)) return;
@@ -1874,6 +1899,7 @@
     state.logSaved = true;
     state.recElapsed = 0;
     state.recSince = performance.now();
+    state.recSlot = -1;   // slots count from recSince again
     updateStatus();
   }
 
