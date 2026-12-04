@@ -259,7 +259,7 @@
     // gamma together with PD_GAIN and RSS_OFFSET (fixed at the firmware
     // values when there are too few poses to fit them)
     // while there are Demo poses only they are used: their gammas are made up
-    var used = C.fitPoses(state.poses), demo = used !== state.poses;
+    var used = C.fitPoses(state.poses), demo = C.demoPoses(state.poses).length > 0;
     var fit = C.fitModel(used, { leds: state.lit }), res = fit.leds;
     var rows = [];
     // show in LED number order
