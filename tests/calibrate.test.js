@@ -598,3 +598,114 @@ test('solveTilt on the real level floor poses (2026-11-25 / 26): false tilt with
   assert.ok(rms < 4.5, 'false tilt rms ' + rms);
   assert.ok(Math.max.apply(null, v.map(Math.abs)) < 8);
 });
+
+/* ---------- lowPd() with the board's tilted model (IMU in the EKF, task #5) ---------- */
+// lowPd() as it was before opts.pitch / opts.roll: always the level pathLoss()
+function lowPdLevelOld(rss, prior) {
+  var x = prior.x / 100, y = prior.y / 100, z = (prior.z || 0) / 100, th = (prior.theta || 0) * Math.PI / 180, share = [];
+  for (var l = 0; l < C.N_PD; l++) {
+    var meas = 0, model = 0;
+    for (var row = 0; row < C.N_LED; row++) {
+      if (rss[row * 3] + rss[row * 3 + 1] + rss[row * 3 + 2] === 0) continue;
+      meas += Math.max(0, rss[row * 3 + l] - C.RSS_OFFSET);
+      model += C.CURRENT_GAMMA[row] * C.PD_GAIN[l] * C.pathLoss(row, l, x, y, z, th);
+    }
+    if (model < C.PD_LOW_MIN) return -1;
+    share.push(meas / model);
+  }
+  var sorted = share.slice().sort(function (a, b) { return a - b; });
+  return sorted[0] < C.PD_LOW_RATIO * sorted[1] ? share.indexOf(sorted[0]) : -1;
+}
+
+// robot.ino written out again: setTilt() -> VT, pathLossCS() -> zHn, then lowPd()
+// (every LED lit, LED_ON all 1). pose in cm / deg, pitch / roll in deg.
+function firmwareLowPd(zn, pose, pitchDeg, rollDeg) {
+  var D = Math.PI / 180, pitch = pitchDeg * D, roll = rollDeg * D;
+  var cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll), VT = [];
+  for (var l = 0; l < 3; l++) {
+    var v = [Math.cos(C.BETA) * Math.cos(C.ALPHA[l]), -Math.cos(C.BETA) * Math.sin(C.ALPHA[l]), Math.sin(C.BETA)];
+    var r1 = cr * v[1] - sr * v[2], r2 = sr * v[1] + cr * v[2];
+    VT.push([cp * v[0] - sp * r2, r1, sp * v[0] + cp * r2]);
+  }
+  var x0 = pose.x / 100, y0 = pose.y / 100, z0 = (pose.z || 0) / 100, c0 = Math.cos((pose.theta || 0) * D), s0 = Math.sin((pose.theta || 0) * D);
+  function pathLossCS(k, l) {
+    var pk = C.P[k], dx = x0 - pk[0], dy = y0 - pk[1], dz = z0 - pk[2];
+    var dk = Math.sqrt(dx * dx + dy * dy + dz * dz), cosPhikl = -dz / dk;  // uk = (0, 0, -1)
+    var w0 = c0 * VT[l][0] + s0 * VT[l][1], w1 = -s0 * VT[l][0] + c0 * VT[l][1], w2 = VT[l][2];
+    var cosPsikl = -(dx * w0 + dy * w1 + dz * w2) / dk;
+    return cosPsikl > Math.cos(C.FOV) ? (C.M + 1) * Math.pow(cosPhikl, C.M) * cosPsikl / (dk * dk) : 0;
+  }
+  var zHn = [];
+  for (var f = 0; f < 9; f++) for (var g = 0; g < 3; g++) zHn.push(C.CURRENT_GAMMA[f] * C.PD_GAIN[g] * pathLossCS(f, g) + C.RSS_OFFSET);
+  var share = [];
+  for (g = 0; g < 3; g++) {
+    var meas = 0, model = 0;
+    for (f = 0; f < 9; f++) { meas += Math.max(0, zn[3 * f + g] - C.RSS_OFFSET); model += zHn[3 * f + g] - C.RSS_OFFSET; }
+    if (model < C.PD_LOW_MIN) return -1;
+    share.push(meas / model);
+  }
+  var lo = 0;
+  for (g = 1; g < 3; g++) if (share[g] < share[lo]) lo = g;
+  var a = share[0], b = share[1], c = share[2];
+  var med = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+  return share[lo] < C.PD_LOW_RATIO * med ? lo : -1;
+}
+
+// RSS of a tilted robot with photodiode pd reading `factor` of its light
+function tiltedRss(p, pd, factor) {
+  return rssAt(p).map(function (v, i) { return i % 3 === pd ? C.RSS_OFFSET + factor * (v - C.RSS_OFFSET) : v; });
+}
+
+test('lowPd without pitch / roll is exactly the old level rule (and pitch = roll = 0 the same)', function () {
+  var poses = C.csvToPoses(fs.readFileSync(path.join(__dirname, '..', 'data', '2026-11-25', 'calib_105643.csv'), 'utf8')).poses;
+  var cases = [];
+  poses.forEach(function (p) {
+    [[0, 0, 0], [20, 0, 0], [0, -20, 30], [-14, 14, -30]].forEach(function (o) {
+      cases.push({ rss: p.rss, prior: { x: p.x + o[0], y: p.y + o[1], z: p.z, theta: o[2] } });
+    });
+  });
+  [0, 1, 2].forEach(function (pd) {
+    [0.2, 0.39, 0.41, 1].forEach(function (f) {
+      cases.push({ rss: tiltedRss({ x: 10, y: -20, theta: 45 }, pd, f), prior: { x: 10, y: -20, theta: 45 } });
+    });
+  });
+  var seen = {};
+  cases.forEach(function (c, i) {
+    var old = lowPdLevelOld(c.rss, c.prior);
+    seen[old] = true;
+    assert.equal(C.lowPd(c.rss, c.prior), old, 'case ' + i);
+    assert.equal(C.lowPd(c.rss, c.prior, { pitch: 0, roll: 0 }), old, 'case ' + i + ' (0, 0)');
+    assert.equal(firmwareLowPd(c.rss, c.prior, 0, 0), old, 'case ' + i + ' firmware level');
+  });
+  assert.ok(seen[-1] && seen[2] && seen[0], 'both outcomes covered');
+});
+
+test('lowPd with pitch / roll follows the firmware rule on its tilted zHn (robot tilted 10 deg)', function () {
+  // the firmware judges on zHn from pathLossCS() with VT from setTilt()
+  assert.match(INO, /zHn\(N_PD \* f \+ g\) = LED_ON\[f\] \? PtxGamma\[f\] \* PD_GAIN\[g\] \* pathLossCS\(/);
+  assert.match(INO, /const float w0 = c0 \* VT\[l\]\[0\] \+ s0 \* VT\[l\]\[1\];/);
+  assert.match(INO, /if \(imuOk && imuInEkf && imuZeroed\) setTilt\(/);
+  var D = Math.PI / 180, n = 0;
+  [{ x: 0, y: 0, theta: 0, pitch: -10, roll: 0 }, { x: 0, y: 0, theta: 0, pitch: 0, roll: 10 },
+   { x: 20, y: -20, theta: 30, pitch: 10, roll: 0 }, { x: -30, y: 25, z: 3, theta: -120, pitch: 7, roll: -7 }].forEach(function (p) {
+    [0, 1, 2].forEach(function (pd) {
+      [0.2, 0.3, 0.38, 0.42, 0.45, 0.5, 0.7, 1].forEach(function (f) {
+        var rss = tiltedRss(p, pd, f), want = firmwareLowPd(rss, p, p.pitch, p.roll);
+        assert.equal(C.lowPd(rss, p, { pitch: p.pitch * D, roll: p.roll * D }), want, JSON.stringify(p) + ' PD ' + pd + ' x' + f);
+        assert.equal(want, f < C.PD_LOW_RATIO ? pd : -1, 'tilted model: only the factor decides');
+        n++;
+      });
+    });
+  });
+  assert.equal(n, 96);
+  // pitch -10 deg (front down) at (0, 0): PD 0 sees less than the level model
+  // expects, so PD 0 at 0.45 of its light is skipped by the level model but
+  // kept by the tilted one, as on the board with IMU 1
+  var p = { x: 0, y: 0, theta: 0, pitch: -10, roll: 0 }, rss = tiltedRss(p, 0, 0.45);
+  assert.equal(C.lowPd(rss, p), 0, 'level model skips PD 0');
+  assert.equal(C.lowPd(rss, p, { pitch: -10 * D, roll: 0 }), -1, 'tilted model keeps it');
+  assert.equal(firmwareLowPd(rss, p, -10, 0), -1, 'firmware with the IMU tilt keeps it');
+  // solveTilt() judges with the board's model tilt when given, level otherwise
+  assert.equal(C.solveTilt(rss, p).skipPd, 0);
+  assert.equal(C.solveTilt(rss, p, { boardTilt: { pitch: -10, roll: 0 } }).skipPd, -1);
+});

@@ -156,3 +156,10 @@ branch `feature/task-1-ui` แบ่งงานเป็น 4 phase / 18 ข้
 - งานใน `stash@{0}` ถูก commit แล้ว (`fc3f5df`, stash ยังไม่ได้ลบ) · merge `main` (PR #16–#19) เพื่อเอา WiFi ออก: `USE_WIFI 0`, ลบ `wifi-link.js`/`fake-robot.js`, ปุ่ม WiFi ในหน้า tilt-test ด้วย, `tests/wifi.test.js` ตรวจหน้า tilt-test เพิ่ม · การแก้ `wifi-link.js` (bug ข้อ 4) จึงหายไปพร้อมไฟล์
 - CLAUDE.md ใช้ฉบับของ `main` บันทึก Task #5/#6/ผลตรวจ bug ย้ายมาไว้ข้างบน
 - CSV: ผู้ใช้เลือกให้ pitch/roll ต่อท้าย 8 คอลัมน์เดิม (header ของ branch นี้เป็นแบบนั้นอยู่แล้ว)
+
+## แก้ผล /code-review บน `feature/task-5-imu` (Phase 2, 2026-12-04)
+- firmware: `imuInEkf` เริ่มเป็น 0 (เดิม 1) และใช้การเอียงใน EKF ก็ต่อเมื่อ `IMU 1` + `IMU ZERO` สำเร็จตั้งแต่บูต (`imuZeroed`) · IMU หลุดระหว่าง ZERO ตอบ `# IMU ZERO failed` · รับเฉพาะ WHO_AM_I 0x68/0x70/0x71/0x72/0x98 อื่น ๆ ตอบ `# IMU unknown who=0x..` · `IMU` แสดง `zeroed=` · ยังไม่ได้ upload ทดสอบบนบอร์ด
+- **ผู้ใช้เลือก:** (1) คำนวณ pitch/roll บน PC เปิดตลอดเหมือนเดิม (ยังส่ง `MODE 3` ทุกครั้งที่เชื่อมต่อ) แต่มีข้อความบอกในหน้าตั้งค่า (2) เปิด/ปิดการใช้การเอียงจาก IMU ใน EKF ด้วยสวิตช์ในหน้าตั้งค่า (ค่าเริ่มต้นปิด, `ra.imuEkf`) หน้าเว็บส่ง `IMU 0|1` ตอนเชื่อมต่อและตอนเปลี่ยน (3) CSV ต่อท้าย 8 คอลัมน์เดิม
+- invariant 1: JS `lowPd()` รับ pitch/roll (rad) ใช้ `pathLossTilt` ให้ตรงกับ `zHn` ของ firmware · `solveTilt(opts.boardTilt)` ใช้การเอียงที่บอร์ดใช้จริง ไม่ใช่ค่าที่ PC คำนวณเอง · หน้า Monitor ส่ง `boardTilt` เฉพาะเมื่อคำตอบ `# IMU` ของบอร์ดบอกว่า ok + use=1 + zeroed (`imuFromReply`/`boardModelTilt`)
+- ข้อจำกัดที่รู้ (Reviewer): PC เฉลี่ย RSS ได้ถึง 3 รอบแต่ใช้การเอียงของรอบล่าสุด · ช่วงสั้น ๆ หลังเชื่อมต่อก่อนบอร์ดตอบสถานะ PC ตัดสินด้วยแบบระดับ · JS ตัดสินที่ตำแหน่งที่บอร์ดส่ง (posterior) ส่วน firmware ใช้ prior (เป็นแบบนี้มาก่อนแล้ว)
+- `npm test` 106/106 · compile `rpipico`/`rpipicow` ผ่าน

@@ -350,3 +350,51 @@ test('rssToAverage: only recent cycles, same LEDs lit, robot near the newest pos
   assert.equal(A.rssToAverage([e({ a: 5 }), e({})]).length, 1);
   assert.equal(A.rssToAverage([e({ a: 179 }), e({ a: -179 })]).length, 2);   // across +-180
 });
+
+test('CSV: the first 8 columns are main\'s header, letter for letter; pitch / roll only appended (invariant 3)', function () {
+  var head = A.toCsv([]).split('\r\n')[0].split(',');
+  assert.deepEqual(head.slice(0, 8), ['timestamp_iso', 't_ms', 'quadrant', 'x', 'y', 'incidence_angle_deg', 'source', 'z']);
+  assert.deepEqual(head.slice(8), ['pitch_deg', 'roll_deg', 'pc_pitch_deg', 'pc_roll_deg']);
+});
+
+test('monitor: IMU tilt in the EKF is a settings switch, off by default, sent on every connect (code review 2026-12-04)', function () {
+  var html = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
+  var js = fs.readFileSync(path.join(ROOT, 'web', 'js', 'monitor.js'), 'utf8');
+  assert.match(html, /<input id="imuEkf" type="checkbox">/);   // not checked
+  assert.match(html, /data-i18n="mode3Note"/);
+  assert.match(js, /imuEkf: false,/);
+  var send = js.slice(js.indexOf('function sendTiltMode() {'), js.indexOf('}', js.indexOf('function sendTiltMode() {')));
+  assert.ok(send.indexOf("sendSerial(state.imuEkf ? 'IMU 1\\n' : 'IMU 0\\n');") >= 0, 'sendTiltMode sends IMU 0 / 1');
+  assert.match(js, /localStorage\.getItem\('ra\.imuEkf'\) === '1'/);
+  // Thai and English text
+  assert.equal(js.split('imuEkfField:').length - 1, 2);
+  assert.equal(js.split('mode3Note:').length - 1, 2);
+});
+
+test('index.html: every tag has a space between its attributes', function () {
+  var html = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /="[^"]*"[a-zA-Z-]+=/);
+});
+
+test('imuFromReply / boardModelTilt: the PC judges with a tilted model only when the board does (IMU ok, IMU 1, zeroed)', function () {
+  var imu = { ok: false, use: false, zeroed: false };
+  imu = A.imuFromReply('# IMU ok who=0x68', imu);
+  assert.deepEqual(imu, { ok: true, use: false, zeroed: false });
+  var s = A.parseLine('Quadrant 1: 1.00, 2.00, 3.00, 4.00, -10.00, 2.50');
+  assert.equal(A.boardModelTilt(s, imu), null, 'IMU 0 at power-up: level model');
+  imu = A.imuFromReply('# IMU USE 1', imu);
+  assert.equal(A.boardModelTilt(s, imu), null, 'IMU 1 but no zero yet: still level');
+  imu = A.imuFromReply('# IMU ZERO failed', imu);
+  assert.equal(imu.zeroed, false);
+  imu = A.imuFromReply('# IMU ZERO pitch=0.40 roll=-0.20', imu);
+  assert.deepEqual(A.boardModelTilt(s, imu), { pitch: -10, roll: 2.5 });
+  imu = A.imuFromReply('# IMU USE 0', imu);
+  assert.equal(A.boardModelTilt(s, imu), null);
+  imu = A.imuFromReply('# IMU ok use=1 zeroed=1 zero_pitch=0.40 zero_roll=-0.20', { ok: false, use: false, zeroed: false });
+  assert.deepEqual(imu, { ok: true, use: true, zeroed: true });
+  assert.equal(A.boardModelTilt(A.parseLine('Quadrant 1: 1.00, 2.00, 3.00, 4.00'), imu), null, 'no pitch / roll in the line');
+  ['# IMU lost', '# IMU not found', '# IMU unknown who=0x12'].forEach(function (l) {
+    assert.equal(A.imuFromReply(l, imu).ok, false, l);
+  });
+  assert.equal(A.imuFromReply('# LED 4 1', imu), imu, 'other replies change nothing');
+});

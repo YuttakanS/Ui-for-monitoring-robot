@@ -432,6 +432,10 @@
   // 0.29-0.37; good poses 0.427 or more, with the prior up to 20 cm / 30 deg
   // off. Pass the RSS of every lit LED, before selectLeds(): the firmware
   // judges on all of them (over 6 LEDs PD 2 at 13:41 gave 0.35).
+  // opts.pitch / opts.roll (rad, as pathLossTilt()): the tilt the board's model
+  // used for this update (setTilt() in robot.ino, from the IMU once IMU 1 and
+  // IMU ZERO); zHn there comes from the tilted normals VT. None = level, which
+  // is exactly pathLoss() (pathLossTilt() with 0, 0).
   var PD_LOW_RATIO = 0.40, PD_LOW_MIN = 0.1;
   function lowPd(rss, prior, opts) {
     opts = opts || {};
@@ -444,7 +448,7 @@
       for (var row = 0; row < N_LED; row++) {
         if (rss[row * N_PD] + rss[row * N_PD + 1] + rss[row * N_PD + 2] === 0) continue; // LED off
         meas += Math.max(0, rss[row * N_PD + l] - off);
-        model += gamma[row] * pdGain[l] * pathLoss(row, l, x, y, z, th);
+        model += gamma[row] * pdGain[l] * pathLossTilt(row, l, x, y, z, th, opts.pitch, opts.roll);
       }
       if (model < PD_LOW_MIN) return -1;
       share.push(meas / model);
@@ -518,7 +522,9 @@
   // pose: { x, y, z, theta } in cm / deg (theta = the firmware's angle).
   // opts: gamma / pdGain / offset as predictRss(); k = LEDs used (the k
   //   brightest, as LED_USE_K); start = { pitch, roll } in deg to start from
-  //   (the previous answer, so a moving robot needs few steps).
+  //   (the previous answer, so a moving robot needs few steps); boardTilt =
+  //   { pitch, roll } in deg that the board's light model used (IMU in the
+  //   EKF), for lowPd() only; level when left out.
   // Returns { pitch, roll (deg), rms, skipPd, atLimit } or null when no LED
   // reads anything. Checked on the 2026-11-25 / 26 level floor poses: false
   // tilt rms 3.7 deg, max 6.4 deg; about 1 ms.
@@ -528,7 +534,16 @@
     for (row = 0; row < N_LED; row++) if (used[row * N_PD] + used[row * N_PD + 1] + used[row * N_PD + 2] !== 0) rows.push(row);
     if (!rows.length) return null;
     var o = { gamma: opts.gamma, pdGain: opts.pdGain, offset: opts.offset };
-    var skip = lowPd(rss, pose, o);
+    // The photodiode left out is the one the board left out for this line, so
+    // lowPd() judges with the tilt the board's model had (opts.boardTilt, deg),
+    // not with the tilt solved here: the board never sees that one, and it
+    // would make the skip depend on the answer it is meant to protect. Level
+    // when not given, as the board without IMU 1 + IMU ZERO. The pitch / roll
+    // the Quadrant line carries are not enough by themselves: the board prints
+    // them whenever an IMU answers, also with IMU 0 (model level).
+    var bt = opts.boardTilt, D = Math.PI / 180;
+    var skip = lowPd(rss, pose, bt ? { gamma: o.gamma, pdGain: o.pdGain, offset: o.offset,
+      pitch: (bt.pitch || 0) * D, roll: (bt.roll || 0) * D } : o);
     var x = pose.x / 100, y = pose.y / 100, z = (pose.z || 0) / 100, th = (pose.theta || 0) * Math.PI / 180;
     function resid(q) {
       o.pitch = q[0]; o.roll = q[1];
@@ -539,7 +554,7 @@
       return out;
     }
     function clamp(q) { for (var i = 0; i < 2; i++) q[i] = Math.max(-TILT_MAX, Math.min(TILT_MAX, q[i])); }
-    var D = Math.PI / 180, s = opts.start;
+    var s = opts.start;
     var q0 = s && isFinite(s.pitch) && isFinite(s.roll) ? [s.pitch * D, s.roll * D] : [0, 0];
     clamp(q0);
     var best = levMar(resid, q0, { clamp: clamp });

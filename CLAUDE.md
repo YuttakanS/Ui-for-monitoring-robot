@@ -28,8 +28,8 @@ npm run models                    # สร้างโมเดล 3D ใน web
 
 ## Invariants (ห้ามทำผิด, test ส่วนใหญ่ตรวจให้)
 1. **ค่าคงที่ต้องตรงกันระหว่าง `robot.ino` ↔ `calib-model.js` ↔ `monitor.js`**: `p`/`P`, `LED_NUM`/`ROW_LED`, `LED_ON`/`LEDS`, `PtxGamma`, `PD_GAIN`, `RSS_OFFSET`, `m`/`M`, `be`/`BETA`, `Fref`, `LED_USE_K`, กฎ `lowPd()` และ `selectLeds()` ถ้าแก้ฝั่งหนึ่ง ต้องแก้ทุกฝั่งใน commit เดียวกัน แล้วรัน `npm test`
-2. **รูปแบบ serial**: `Quadrant <n>: <x cm>, <y cm>, <yaw°>[, <z cm>]` ค่าที่ 3 คือ yaw ของหุ่น (±180) ถ้าไม่มี z ให้ถือว่า z = 0 คำตอบของคำสั่งขึ้นต้นด้วย `# ` บรรทัด RSS (27 ค่า) ให้ข้ามโดยไม่นับเป็น error
-3. **CSV export เป็นค่าดิบเสมอ** (cm ตามที่ firmware ส่ง, ไม่ shift z) header บน `main`: `timestamp_iso,t_ms,quadrant,x,y,incidence_angle_deg,source,z` ห้ามเปลี่ยนชื่อหรือลำดับคอลัมน์โดยไม่ถาม (ชื่อ `incidence_angle_deg` ผิดความหมายแต่ต้องคงไว้)
+2. **รูปแบบ serial**: `Quadrant <n>: <x cm>, <y cm>, <yaw°>[, <z cm>[, <pitch°>, <roll°>]]` (pitch/roll มีเฉพาะเมื่อมี IMU, ไม่มี IMU = 4 ค่าเหมือน `main`) ค่าที่ 3 คือ yaw ของหุ่น (±180) ถ้าไม่มี z ให้ถือว่า z = 0 คำตอบของคำสั่งขึ้นต้นด้วย `# ` บรรทัด RSS (27 ค่า) ให้ข้ามโดยไม่นับเป็น error
+3. **CSV export เป็นค่าดิบเสมอ** (cm ตามที่ firmware ส่ง, ไม่ shift z) header บน `main`: `timestamp_iso,t_ms,quadrant,x,y,incidence_angle_deg,source,z` · บน `feature/task-5-imu` ต่อท้ายด้วย `,pitch_deg,roll_deg,pc_pitch_deg,pc_roll_deg` (ผู้ใช้เลือก 2026-12-04: 8 คอลัมน์แรกต้องเหมือน `main` ทุกตัวอักษร) ห้ามเปลี่ยนชื่อหรือลำดับคอลัมน์โดยไม่ถาม (ชื่อ `incidence_angle_deg` ผิดความหมายแต่ต้องคงไว้)
 4. **หน่วย**: firmware และข้อมูลภายในใช้ cm ส่วน dropdown หน่วยแปลงแค่ตอนแสดงผล `calib-model.js` และ `robot.ino` ใช้ m
 5. **แกน**: +X ขวา, +Y ขึ้น (มองจากฝั่ง Q3/Q4) ไม่หมุนแกน แผนที่ใช้ scale คงที่ Quadrant: Q1 = (+,+) แล้วทวนเข็ม
 6. **ความถี่ LED ต้องเป็นพหุคูณของ 100 Hz** (ตาราง sin/cos 250 ค่า ที่ 25 kHz)
@@ -47,7 +47,7 @@ LED สูงจาก photodiode 92 cm · แกน x ห่าง ±50 cm · *
 - หุ่นเป็นพีระมิดฐานสามเหลี่ยม หน้าเอียง 35° ทำให้ normal ของ PD ทำมุม `be = 55°` จากพื้น ฐานกว้าง 8.7 cm · PD0/1/2 = GP28/27/26
 - yaw 0° = PD1 หันไป +X ค่าบวก = ตามเข็มนาฬิกา (ยังไม่ยืนยันกับหุ่นจริง ปรับที่ `HEADING_SIGN`/`HEADING_OFFSET`)
 - คานเหล็กหนา 3 cm อยู่ใต้แถว y = ±51.5 จุดที่วางบนคานให้กรอก z ฐานหุ่น = 3 ตอน calibrate
-- คำสั่ง serial: `MODE <1|2|3>` (1 = RSS, 2 = พิกัด (ค่าเริ่มต้น), 3 = ทั้งสองอย่าง) · `LED <n> <0|1>` · `USE <k>` (ใช้ LED ที่แรงที่สุด k ดวง, ค่าเริ่มต้น 6) · `TIMING <0|1>` (`WIFI` ใช้ได้เฉพาะ `USE_WIFI 1`)
+- คำสั่ง serial: `MODE <1|2|3>` (1 = RSS, 2 = พิกัด (ค่าเริ่มต้น), 3 = ทั้งสองอย่าง) · `LED <n> <0|1>` · `USE <k>` (ใช้ LED ที่แรงที่สุด k ดวง, ค่าเริ่มต้น 6) · `TIMING <0|1>` (`WIFI` ใช้ได้เฉพาะ `USE_WIFI 1`) · เฉพาะ `feature/task-5-imu`: `IMU ZERO` (ตอบ `# IMU ZERO ...` หรือ `# IMU ZERO failed`) · `IMU <0|1>` (ค่าเริ่มต้น 0, ใช้การเอียงใน EKF ก็ต่อเมื่อ `IMU 1` และ ZERO แล้วตั้งแต่บูต; หน้า Monitor ส่งตามสวิตช์ในหน้าตั้งค่า) · `IMU` (สถานะ)
 - รอบอัปเดต 20 Hz (ring buffer, demod ทุก 1250 ตัวอย่าง) · baud 115200
 
 ## สถานะและปัญหาที่รู้แล้ว (อัปเดตทุกครั้งที่สถานะเปลี่ยน ให้แทนที่ข้อความเดิม อย่าเพิ่มต่อท้าย)

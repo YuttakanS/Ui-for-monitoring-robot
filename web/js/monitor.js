@@ -204,6 +204,8 @@
       themeAuto: 'ตามระบบ',
       themeLight: 'สว่าง',
       themeDark: 'มืด',
+      imuEkfField: 'ใช้การเอียงจาก IMU ในการหาตำแหน่ง (มีผลหลังกด "ตั้งศูนย์การเอียง")',
+      mode3Note: 'หน้านี้สั่ง MODE 3 ทุกครั้งที่เชื่อมต่อ: บอร์ดส่งบรรทัด RSS ด้วย เพื่อคำนวณ pitch/roll บน PC',
       settings: 'ตั้งค่า',
       close: 'ปิด',
       statusIdle: 'ยังไม่เชื่อมต่อ',
@@ -323,6 +325,8 @@
       themeAuto: 'System',
       themeLight: 'Light',
       themeDark: 'Dark',
+      imuEkfField: 'Use the IMU tilt for the position (after "Zero tilt")',
+      mode3Note: 'This page sends MODE 3 on every connect: the board also sends RSS lines, for pitch/roll on the PC',
       settings: 'Settings',
       close: 'Close',
       statusIdle: 'Not connected',
@@ -485,9 +489,37 @@
     });
   }
 
+  /* ---------- does the board's light model use the IMU tilt? ---------- */
+  // robot.ino tilts its model (and so its lowPd() skip) only with an IMU that
+  // answers, IMU 1, and an IMU ZERO since power-up. The page follows that from
+  // the board's "# IMU ..." replies; imu = { ok, use, zeroed } (all false at
+  // connect). Then the pitch / roll in the Quadrant line (already less the
+  // zero) is the tilt the board's model had for that cycle.
+  function imuFromReply(line, imu) {
+    var m = /^#\s*IMU\b\s*(.*)$/i.exec(String(line).trim());
+    if (!m) return imu;
+    var r = { ok: imu.ok, use: imu.use, zeroed: imu.zeroed }, rest = m[1], v;
+    if (/^ok\b/i.test(rest)) {
+      r.ok = true;
+      if ((v = /\buse=([01])/.exec(rest))) r.use = v[1] === '1';
+      if ((v = /\bzeroed=([01])/.exec(rest))) r.zeroed = v[1] === '1';
+    } else if (/^(not found|lost|unknown)\b/i.test(rest)) {
+      r.ok = false;
+    } else if ((v = /^USE ([01])\b/i.exec(rest))) {
+      r.use = v[1] === '1';
+    } else if (/^ZERO pitch=/i.test(rest)) {
+      r.zeroed = true;
+    }
+    return r;
+  }
+  function boardModelTilt(s, imu) {
+    if (!imu.ok || !imu.use || !imu.zeroed || !s.hasPitch || !s.hasRoll) return null;
+    return { pitch: s.pitch, roll: s.roll };
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-      rssToAverage: rssToAverage,
+      rssToAverage: rssToAverage, imuFromReply: imuFromReply, boardModelTilt: boardModelTilt,
       parseLine: parseLine, isRssLine: isRssLine, robotEuler: robotEuler, robotToWorld: robotToWorld, followCamPose: followCamPose, parseLedAck: parseLedAck, logEntry: logEntry, shownTilt: shownTilt, createLineSplitter: createLineSplitter,
       quadrantOf: quadrantOf, wrapDeg: wrapDeg,
       niceStep: niceStep, niceCeil: niceCeil, fmtTick: fmtTick,
@@ -586,6 +618,8 @@
     rssAt: 0,              // performance.now() of the last RSS line
     tiltPrev: null,        // last PC tilt answer, the start for the next one
     imuMsg: '',            // last "# IMU ..." line from the board (task #5)
+    imuEkf: false,         // IMU 1 / 0 sent on connect (ra.imuEkf); the board uses the tilt only after IMU ZERO
+    imu: { ok: false, use: false, zeroed: false },   // the board's IMU state from its "# IMU" replies (imuFromReply)
     log: [],
     logSaved: true,
     dirty: true,
@@ -599,7 +633,7 @@
   function fmtLen(cm) { var u = unitInfo(); return (cm * u.f).toFixed(u.d); }
 
   var el = {
-    btnConnect: $('btnConnect'), btnDemo: $('btnDemo'), baud: $('baud'), unit: $('unit'), lang: $('lang'), theme: $('theme'),
+    btnConnect: $('btnConnect'), btnDemo: $('btnDemo'), baud: $('baud'), unit: $('unit'), lang: $('lang'), theme: $('theme'), imuEkf: $('imuEkf'),
     btnSettings: $('btnSettings'), settingsPanel: $('settingsPanel'), trailN: $('trailN'),
     btnPause: $('btnPause'), rangeRadios: document.querySelectorAll('input[name=range]'),
     statusDot: $('statusDot'), statusText: $('statusText'), rate: $('rate'), notice: $('notice'),
@@ -648,7 +682,10 @@
       var ack = parseLedAck(line);
       if (ack) { ledFw[ack.led] = ack.on; updateLedUI(); }
       // "# IMU ok who=0x68", "# IMU not found", "# IMU ZERO pitch=.. roll=..", ...
-      if (/^#\s*IMU\b/i.test(line)) { state.imuMsg = line.replace(/^#\s*/, ''); state.tilesDirty = true; }
+      if (/^#\s*IMU\b/i.test(line)) {
+        state.imuMsg = line.replace(/^#\s*/, ''); state.tilesDirty = true;
+        state.imu = imuFromReply(line, state.imu);
+      }
       return;
     }
     var s = parseLine(line);
@@ -708,7 +745,10 @@
     if (state.rssBuf.length > RSS_AVG) state.rssBuf.shift();
     var near = rssToAverage(state.rssBuf);
     var avg = C2.averageRss(near.map(function (e) { return e.rss; })).rss;
-    var r = C2.solveTilt(avg, { x: s.x, y: s.y, z: s.zRaw, theta: s.angle }, { start: state.tiltPrev });
+    // skip the same photodiode as the board: its model is tilted only when
+    // boardModelTilt() says so (code review 2026-12-04, invariant 1)
+    var bt = boardModelTilt(s, state.imu);
+    var r = C2.solveTilt(avg, { x: s.x, y: s.y, z: s.zRaw, theta: s.angle }, bt ? { start: state.tiltPrev, boardTilt: bt } : { start: state.tiltPrev });
     if (!r || !isFinite(r.pitch) || !isFinite(r.roll)) return;
     s.pcPitch = r.pitch; s.pcRoll = r.roll; s.hasPcTilt = true; s.pcAtLimit = r.atLimit;
     state.tiltPrev = r.atLimit ? null : r;   // do not start the next one from the limit
@@ -718,6 +758,8 @@
   // power-up, before the page is usually connected. Older firmware ignores it.
   function sendTiltMode() {
     if (state.pcTilt) sendSerial('MODE 3\n');
+    // the board starts with IMU 0 (code review 2026-12-04): send the page's choice
+    sendSerial(state.imuEkf ? 'IMU 1\n' : 'IMU 0\n');
     sendSerial('IMU\n');
   }
 
@@ -757,6 +799,7 @@
     state.lastRaw = '';
     state.rssBuf = []; state.rssLast = null; state.rssAt = 0; state.tiltPrev = null;
     state.imuMsg = '';
+    state.imu = { ok: false, use: false, zeroed: false };   // asked again on connect (sendTiltMode)
     state.dirty = state.tilesDirty = true;
   }
 
@@ -2499,6 +2542,11 @@
   });
   el.lang.addEventListener('change', function () { setLang(el.lang.value); });
   el.theme.addEventListener('change', function () { setTheme(el.theme.value, true); });
+  el.imuEkf.addEventListener('change', function () {
+    state.imuEkf = el.imuEkf.checked;
+    try { localStorage.setItem('ra.imuEkf', state.imuEkf ? '1' : '0'); } catch (e) { /* storage unavailable */ }
+    if (isLive()) { sendSerial(state.imuEkf ? 'IMU 1\n' : 'IMU 0\n'); sendSerial('IMU\n'); }
+  });
 
   /* ---------- settings menu (baud, language) ---------- */
   // A modal popup (<dialog>): Esc closes it (the browser's own), as do the
@@ -2529,6 +2577,7 @@
     if (savedCam === 'third' || savedCam === 'first') state.cam3d = savedCam;
     if (localStorage.getItem('ra.vecParts') === '0') state.vecParts = false;
     localStorage.removeItem('ra.pcTilt'); // the old settings switch: an old '0' must not turn it off
+    if (localStorage.getItem('ra.imuEkf') === '1') state.imuEkf = true;
     if (localStorage.getItem('ra.attCard') === '0') el.attDetails.open = false;
     var savedTrail = localStorage.getItem('ra.trail');
     for (oi = 0; oi < el.trailN.options.length; oi++) {
@@ -2549,6 +2598,7 @@
   // the compass note follows the sign convention above
   el.headingNote.setAttribute('data-i18n', HEADING_SIGN < 0 ? 'headingCW' : 'headingCCW');
   el.unit.value = state.unit;
+  el.imuEkf.checked = state.imuEkf;
   el.trailN.value = String(state.trailN);
   setChartRange(state.chartRange);
   for (var vi = 0; vi < el.viewRadios.length; vi++) {

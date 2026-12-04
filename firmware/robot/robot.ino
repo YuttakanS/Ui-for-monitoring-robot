@@ -515,7 +515,11 @@ const int IMU_AXIS[3] = { 0, 1, 2 };
 const int IMU_SIGN[3] = { +1, +1, +1 };
 const float IMU_ALPHA_TAU = 0.5f;  // s: gyro below this time scale, accelerometer above
 bool imuOk = false;                // found at power-up and still answering
-bool imuInEkf = true;              // IMU 0 / 1: use the tilt in the light model
+// IMU tilt in the light model only with IMU 1 AND an IMU ZERO done since
+// power-up (2026-12-04, code review: before, an unzeroed, unchecked IMU went
+// into the EKF at every power-up; was: bool imuInEkf = true)
+bool imuInEkf = false;             // IMU 0 / 1: use the tilt in the light model
+bool imuZeroed = false;            // an IMU ZERO finished since power-up
 float imuPitch = 0, imuRoll = 0;   // rad, filtered, before the zero
 float imuZeroP = 0, imuZeroR = 0;  // rad, taken off (IMU ZERO); RAM only
 int imuZeroLeft = 0;               // updates still to average for IMU ZERO
@@ -542,7 +546,17 @@ void imuBegin() {
   Wire.begin();
   Wire.setClock(400000);
   const int who = imuReadByte(0x75);  // WHO_AM_I: 0x68 on a real MPU6050 (clones differ)
-  imuOk = who >= 0
+  // only chips with the MPU6050's register map: MPU6050 0x68, MPU6500 0x70,
+  // MPU9250 0x71, clones 0x72 / 0x98; anything else at 0x68 (an RTC, ...)
+  // must not be read as acceleration
+  const bool known = who == 0x68 || who == 0x70 || who == 0x71 || who == 0x72 || who == 0x98;
+  if (who >= 0 && !known) {
+    imuOk = false;
+    out.print("# IMU unknown who=0x"); out.println(who, HEX);
+    imuLastUs = micros();
+    return;
+  }
+  imuOk = known
           && imuWrite(0x6B, 0x01)    // wake up, clock from the X gyro
           && imuWrite(0x1A, 0x03)    // low-pass about 44 Hz
           && imuWrite(0x1B, 0x00)    // gyro +-250 deg/s: 131 per deg/s
@@ -558,7 +572,11 @@ bool imuUpdate() {
   Wire.write(0x3B);  // ACCEL_XOUT_H .. GYRO_ZOUT_L, 14 bytes
   if (Wire.endTransmission(false) != 0 || Wire.requestFrom(IMU_ADDR, (uint8_t)14) != 14) {
     while (Wire.available()) Wire.read();
-    if (++imuFails >= 20) { imuOk = false; out.println("# IMU lost"); }  // about 1 s
+    if (++imuFails >= 20) {  // about 1 s
+      imuOk = false;
+      out.println("# IMU lost");
+      if (imuZeroLeft > 0) { imuZeroLeft = 0; out.println("# IMU ZERO failed"); }  // else it would never answer
+    }
     return false;
   }
   imuFails = 0;
@@ -586,6 +604,7 @@ bool imuUpdate() {
     imuZeroSumP += imuPitch; imuZeroSumR += imuRoll;
     if (--imuZeroLeft == 0) {
       imuZeroP = imuZeroSumP / 20; imuZeroR = imuZeroSumR / 20;
+      imuZeroed = true;
       out.print("# IMU ZERO pitch="); out.print(imuZeroP * 180.0f / M_PI, 2);
       out.print(" roll="); out.println(imuZeroR * 180.0f / M_PI, 2);
     }
@@ -602,7 +621,8 @@ bool imuUpdate() {
 //   IMU ZERO               robot level: the mean pitch / roll of the next 20
 //                          updates (1 s) becomes 0 (answer "# IMU ZERO ...")
 //   IMU <0|1>              use the IMU's tilt in the light model or not (to
-//                          compare x / y); pitch / roll are sent either way
+//                          compare x / y); pitch / roll are sent either way.
+//                          0 at power-up; 1 takes effect after an IMU ZERO
 //   IMU                    print the IMU state again
 // Each accepted command is answered with "# LED <number> <0|1>", "# USE <k>",
 // "# MODE <n>", "# TIMING <0|1>" or "# IMU ..." (the web page ignores lines
@@ -636,6 +656,7 @@ void handleCommand(const char* buf) {
   } else if (strcmp(buf, "IMU") == 0) {
     out.print(imuOk ? "# IMU ok" : "# IMU not found");
     out.print(" use="); out.print(imuInEkf ? 1 : 0);
+    out.print(" zeroed="); out.print(imuZeroed ? 1 : 0);
     out.print(" zero_pitch="); out.print(imuZeroP * 180.0f / M_PI, 2);
     out.print(" zero_roll="); out.println(imuZeroR * 180.0f / M_PI, 2);
   }
@@ -875,9 +896,10 @@ void loop() {
   }
   unsigned long tDemod = micros();
 
-  // tilt for the light model: the IMU's, less its zero (level if no IMU or IMU 0)
+  // tilt for the light model: the IMU's, less its zero (level if no IMU, IMU 0
+  // or no IMU ZERO since power-up)
   imuUpdate();
-  if (imuOk && imuInEkf) setTilt(imuPitch - imuZeroP, imuRoll - imuZeroR);
+  if (imuOk && imuInEkf && imuZeroed) setTilt(imuPitch - imuZeroP, imuRoll - imuZeroR);
   else if (tiltPitch != 0 || tiltRoll != 0) setTilt(0, 0);
 
   for (int f = 0; f < N_LED; f++)

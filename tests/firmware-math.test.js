@@ -287,9 +287,31 @@ test('robot.ino: IMU on GP4 / GP5, model tilt only from the IMU, pitch / roll as
   assert.match(INO, /Wire\.setSDA\(4\);/);
   assert.match(INO, /Wire\.setSCL\(5\);/);
   assert.match(INO, /const uint8_t IMU_ADDR = 0x68;/);
-  assert.match(INO, /if \(imuOk && imuInEkf\) setTilt\(imuPitch - imuZeroP, imuRoll - imuZeroR\);/);
+  assert.match(INO, /if \(imuOk && imuInEkf && imuZeroed\) setTilt\(imuPitch - imuZeroP, imuRoll - imuZeroR\);/);
   assert.match(INO, /const float w0 = c0 \* VT\[l\]\[0\] \+ s0 \* VT\[l\]\[1\];/);
   ['IMU ZERO', 'IMU %d', '"IMU"'].forEach(function (c) { assert.ok(INO.indexOf(c) >= 0, c); });
   // no IMU: the line stays x, y, angle, z as before
   assert.match(INO, /if \(imuOk\) \{\s*out\.print\(zcm\); out\.print\(", "\);/);
+});
+
+test('robot.ino: the IMU tilt reaches the EKF only after IMU 1 and an IMU ZERO since power-up (code review 2026-12-04)', function () {
+  assert.match(INO, /^bool imuInEkf = false; /m);
+  assert.match(INO, /^bool imuZeroed = false; /m);
+  // set only where a zero finishes, never anywhere else
+  assert.equal(INO.split('imuZeroed = true;').length - 1, 1);
+  assert.match(INO, /imuZeroP = imuZeroSumP \/ 20; imuZeroR = imuZeroSumR \/ 20;\s*imuZeroed = true;/);
+  assert.equal(INO.split('setTilt(imuPitch').length - 1, 1, 'one place puts the IMU tilt into the model');
+});
+
+test('robot.ino: IMU ZERO is answered even when the IMU drops out (code review 2026-12-04)', function () {
+  assert.match(INO, /if \(\+\+imuFails >= 20\) \{[^}]*imuOk = false;\s*out\.println\("# IMU lost"\);\s*if \(imuZeroLeft > 0\) \{ imuZeroLeft = 0; out\.println\("# IMU ZERO failed"\); \}/);
+});
+
+test('robot.ino: only a known WHO_AM_I is taken as an IMU (code review 2026-12-04)', function () {
+  var m = /const bool known = ([^;]+);/.exec(INO);
+  assert.ok(m, 'known WHO_AM_I list');
+  var ids = m[1].match(/0x[0-9A-Fa-f]+/g).map(function (h) { return parseInt(h, 16); }).sort(function (a, b) { return a - b; });
+  assert.deepEqual(ids, [0x68, 0x70, 0x71, 0x72, 0x98]);
+  assert.match(INO, /if \(who >= 0 && !known\) \{\s*imuOk = false;\s*out\.print\("# IMU unknown who=0x"\);/);
+  assert.match(INO, /imuOk = known\s*&& imuWrite\(0x6B, 0x01\)/);
 });

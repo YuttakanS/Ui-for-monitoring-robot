@@ -52,6 +52,8 @@
               <option value="dark" data-i18n="themeDark">มืด</option>
             </select>
           </label>
+          <label class="field field-check"><input id="imuEkf" type="checkbox"> <span data-i18n="imuEkfField">ใช้การเอียงจาก IMU ในการหาตำแหน่ง (มีผลหลังกด "ตั้งศูนย์การเอียง")</span></label>
+          <div class="tile-sub" data-i18n="mode3Note">หน้านี้สั่ง MODE 3 ทุกครั้งที่เชื่อมต่อ: บอร์ดส่งบรรทัด RSS ด้วย เพื่อคำนวณ pitch/roll บน PC</div>
           </div>
         </dialog>
       </div>
@@ -93,7 +95,7 @@
           </label>
           <button id="btnReset3d" class="btn secondary small" type="button" data-i18n="resetView" hidden>รีเซ็ตมุมมอง</button>
           <button id="btnFull3d" class="btn secondary small" type="button" data-i18n="fullscreen" hidden>เต็มจอ</button>
-          <button id="btnVecParts"class="btn secondary small" type="button" aria-pressed="true" data-i18n="vecParts">แตกเวกเตอร์</button>
+          <button id="btnVecParts" class="btn secondary small" type="button" aria-pressed="true" data-i18n="vecParts">แตกเวกเตอร์</button>
           <label class="field small"><span data-i18n="trail">เส้นทาง</span>
             <select id="trailN">
               <option value="0" data-i18n="off">ปิด</option>
