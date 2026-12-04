@@ -487,3 +487,41 @@ test('calib-page.js: Copy button label goes back to the text in calibrate.html (
     assert.ok(text === 'Copy แล้ว ✓' || text === label[1], 'label ' + JSON.stringify(text) + ' is not ' + JSON.stringify(label[1]));
   });
 });
+
+test('solvePose: rms is over the values used (skipPd leaves one photodiode out) and nValues says how many (B3)', function () {
+  var poses = C.csvToPoses(fs.readFileSync(path.join(__dirname, '..', 'data', '2026-11-25', 'calib_105643.csv'), 'utf8')).poses;
+  // residuals at the answer, over the photodiodes in `pds`
+  function sq(rss, r, pds) {
+    var se = 0, n = 0;
+    for (var row = 0; row < C.N_LED; row++) {
+      if (rss[row * 3] + rss[row * 3 + 1] + rss[row * 3 + 2] === 0) continue;
+      pds.forEach(function (l) {
+        var d = rss[row * 3 + l] - C.predictRss(row, l, r.x / 100, r.y / 100, r.z / 100, r.theta * Math.PI / 180);
+        se += d * d; n++;
+      });
+    }
+    return { se: se, n: n };
+  }
+  var p = poses.filter(function (q) { return q.x === -25 && q.y === -25; })[0];
+  var lit = 0;
+  for (var row = 0; row < C.N_LED; row++) if (p.rss[row * 3] + p.rss[row * 3 + 1] + p.rss[row * 3 + 2] !== 0) lit++;
+  assert.ok(lit > 0);
+  [2].forEach(function (k) { // PD 2 is the one lowPd() leaves out at this pose
+    var skip = C.solvePose(p.rss, { skipPd: k }), s = sq(p.rss, skip, [0, 1, 2].filter(function (l) { return l !== k; }));
+    assert.equal(skip.nValues, lit * 2, 'skipPd ' + k);
+    assert.equal(s.n, skip.nValues);
+    close(skip.rms, Math.sqrt(s.se / s.n), 1e-9, 'skipPd ' + k + ' rms');
+    ['x', 'y', 'z', 'theta', 'rms'].forEach(function (f) { assert.equal(typeof skip[f], 'number', f); });
+  });
+  // without skipPd: over all three photodiodes, as before (a few poses keep npm test quick)
+  var some = poses.filter(function (q) { return (q.x === 0 && q.y === 0) || q === p; });
+  assert.equal(some.length, 2);
+  some.forEach(function (q) {
+    var all = C.solvePose(q.rss), s = sq(q.rss, all, [0, 1, 2]);
+    assert.equal(all.nValues, s.n);
+    assert.equal(all.nValues % 3, 0);
+    close(all.rms, Math.sqrt(s.se / s.n), 1e-9, '(' + q.x + ', ' + q.y + ') rms');
+    // skipPd -1 ("none", as lowPd() returns) is the same as no skipPd
+    if (q === p) assert.deepEqual(C.solvePose(q.rss, { skipPd: -1 }), all);
+  });
+});

@@ -443,6 +443,7 @@
   // opts.z: false = keep z at 0 (ESTIMATE_Z = false); opts.gamma / pdGain /
   // offset override the firmware constants. Returns { x, y, z, theta, rms }
   // in cm / deg. opts.skipPd: photodiode index left out (see lowPd()).
+  // nValues: how many RSS values the fit used (rms is over these).
   function solvePose(rss, opts) {
     opts = opts || {};
     var useZ = opts.z !== false, rows = [], skip = opts.skipPd === undefined ? -1 : opts.skipPd;
@@ -472,9 +473,11 @@
       });
     });
     var th = Math.atan2(Math.sin(best.q[2]), Math.cos(best.q[2]));
+    // rms over the values used: a skipped photodiode is not one of them
+    var nValues = rows.length * (skip >= 0 && skip < N_PD ? N_PD - 1 : N_PD);
     return {
       x: best.q[0] * 100, y: best.q[1] * 100, z: useZ ? best.q[3] * 100 : 0,
-      theta: th * 180 / Math.PI, rms: Math.sqrt(best.cost / (rows.length * N_PD))
+      theta: th * 180 / Math.PI, rms: Math.sqrt(best.cost / nValues), nValues: nValues
     };
   }
 
