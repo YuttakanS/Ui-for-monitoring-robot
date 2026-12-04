@@ -473,3 +473,17 @@ test('fitPoses: only the Demo poses while there are any, every pose otherwise', 
   assert.equal(C.fitPoses(real), real);
   assert.deepEqual(C.fitPoses([]), []);
 });
+
+test('calib-page.js: Copy button label goes back to the text in calibrate.html (B4)', function () {
+  var web = path.join(__dirname, '..', 'web');
+  var html = fs.readFileSync(path.join(web, 'calibrate.html'), 'utf8');
+  var js = fs.readFileSync(path.join(web, 'js', 'calib-page.js'), 'utf8');
+  var label = /<button id="btnCopy"[^>]*>([^<]*)<\/button>/.exec(html);
+  assert.ok(label, '#btnCopy not found in calibrate.html');
+  // every label written to the button is either the "copied" text or the one in the HTML
+  var set = js.match(/el\.copy\.textContent = '[^']*'/g) || [];
+  set.forEach(function (s) {
+    var text = s.slice(s.indexOf("'") + 1, -1);
+    assert.ok(text === 'Copy แล้ว ✓' || text === label[1], 'label ' + JSON.stringify(text) + ' is not ' + JSON.stringify(label[1]));
+  });
+});

@@ -324,10 +324,11 @@
     if (!confirm('ลบจุดที่เก็บไว้ทั้งหมด ' + state.poses.length + ' จุด? (export CSV ไว้ก่อนถ้ายังต้องใช้)')) return;
     state.poses = []; savePoses(); renderAll();
   });
+  var copyLabel = el.copy.textContent;   // the label in calibrate.html
   el.copy.addEventListener('click', function () {
     if (C.demoPoses(state.poses).length) return;
     var text = el.fwLine.textContent;
-    var done = function () { el.copy.textContent = 'Copy แล้ว ✓'; setTimeout(function () { el.copy.textContent = 'Copy บรรทัด firmware'; }, 1500); };
+    var done = function () { el.copy.textContent = 'Copy แล้ว ✓'; setTimeout(function () { el.copy.textContent = copyLabel; }, 1500); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, selectLine);
     else selectLine();
   });
