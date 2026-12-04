@@ -209,3 +209,43 @@ test('I18N: every language has the same keys and the same {n} placeholders', fun
   assert.equal(A.translate('xx', 'connect'), base.connect);   // unknown language: Thai
   assert.equal(A.translate('en', 'no-such-key'), 'no-such-key');
 });
+
+/* ---------- "Clear" while recording with "keep every n s" (task 9, B2) ---------- */
+// keepForLog() and clearLog() as they are in monitor.js, run on a fake clock
+// (they live in the page part of the file, which needs a DOM).
+function pageFunction(src, name) {
+  var start = src.indexOf('function ' + name + '(');
+  assert.ok(start >= 0, name + '() not found in monitor.js');
+  var open = src.indexOf('{', start), depth = 0;
+  for (var i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+  }
+  assert.fail(name + '() has no end');
+}
+
+test('clearLog while recording with an interval: rows are kept again from the next slot (B2)', function () {
+  var src = fs.readFileSync(path.join(ROOT, 'web', 'js', 'monitor.js'), 'utf8');
+  var clock = { now: 0 };
+  var state = { recording: true, recEvery: 1, recSince: 0, recSlot: -1, recElapsed: 0, log: [], logSaved: true };
+  var make = new Function('state', 'performance', 'window', 't', 'updateStatus',
+    pageFunction(src, 'keepForLog') + '\n' + pageFunction(src, 'clearLog') + '\nreturn { keepForLog: keepForLog, clearLog: clearLog };');
+  var page = make(state, { now: function () { return clock.now; } }, { confirm: function () { return true; } },
+    function (key) { return key; }, function () {});
+  // lines at 20 Hz from `from` to `to` ms; returns how many were kept
+  function run(from, to) {
+    var kept = 0;
+    for (clock.now = from; clock.now < to; clock.now += 50) {
+      if (page.keepForLog(clock.now)) { kept++; state.log.push(clock.now); }
+    }
+    return kept;
+  }
+  assert.equal(run(0, 10000), 10, 'one row per second before Clear');
+  clock.now = 10000;
+  page.clearLog();
+  assert.equal(state.log.length, 0);
+  assert.equal(state.recSince, 10000);
+  // the next 3 s keep 3 rows at once, not none until 10 s have gone by again
+  assert.equal(run(10000, 13000), 3, 'rows kept after Clear');
+  assert.deepEqual(state.log, [10000, 11000, 12000]);
+});
