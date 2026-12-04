@@ -418,3 +418,58 @@ test('PD 2 low at (0, 0) on 2026-11-25 13:41: found over all lit LEDs, position 
     assert.ok(Math.hypot(good.x, good.y) < 3, name + ': without PD 2 ' + good.x.toFixed(1) + ', ' + good.y.toFixed(1));
   });
 });
+
+/* ---------- Demo poses on the calibrate page never mix with measured ones (task 9, B1 / B4) ---------- */
+function demoTestPoses() {
+  var rss = C.modelRow({ x: 0, y: 0 }).map(function (h, i) { return C.CURRENT_GAMMA[Math.floor(i / 3)] * h; });
+  return [
+    { x: 0, y: 0, theta: 0, z: 0, n: 30, spread: 0.01, rss: rss },
+    { x: 25, y: 25, theta: 0, z: 0, n: 30, spread: 0.02, rss: rss },
+    { x: 0, y: 0, theta: 0, z: 0, n: 30, spread: 0.03, rss: rss.map(function (v) { return v * 1.1; }), demo: true }
+  ];
+}
+
+test('posesToCsv leaves out Demo poses; measured poses come out byte for byte as before', function () {
+  var poses = demoTestPoses(), real = poses.slice(0, 2);
+  var csv = C.posesToCsv(poses);
+  assert.equal(csv, C.posesToCsv(real));
+  assert.equal(C.csvToPoses(csv).poses.length, 2);
+  assert.equal(csv.split('\r\n')[0], C.csvHeader().join(','));
+  // only Demo poses: header only
+  assert.equal(C.posesToCsv([poses[2]]), C.csvHeader().join(',') + '\r\n');
+});
+
+test('poseIndex: a Demo pose never replaces a measured one at the same place, nor the other way', function () {
+  var poses = demoTestPoses(), real = poses.slice(0, 2);
+  // a Demo pose at (0, 0) next to a measured (0, 0): nothing to replace
+  assert.equal(C.poseIndex(real, { x: 0, y: 0, theta: 0, z: 0, demo: true }), -1);
+  // with both there, each replaces only its own kind
+  assert.equal(C.poseIndex(poses, { x: 0, y: 0, theta: 0, z: 0, demo: true }), 2);
+  assert.equal(C.poseIndex(poses, { x: 0, y: 0, theta: 0, z: 0 }), 0);
+  // a measured pose (e.g. from Import CSV) does not replace a Demo pose
+  assert.equal(C.poseIndex([poses[2]], { x: 0, y: 0, theta: 0, z: 0 }), -1);
+  // same place means x, y, theta and z; theta / z not given = 0
+  assert.equal(C.poseIndex(real, { x: 25, y: 25 }), 1);
+  assert.equal(C.poseIndex(real, { x: 25, y: 25, z: 3 }), -1);
+  assert.equal(C.poseIndex(real, { x: 25, y: 25, theta: 90 }), -1);
+  assert.equal(C.samePose({ x: 1, y: 2 }, { x: 1, y: 2, theta: 0, z: 0 }), true);
+});
+
+test('realPoses / demoPoses split on demo: true and keep the order and the objects', function () {
+  var poses = demoTestPoses();
+  var real = C.realPoses(poses), demo = C.demoPoses(poses);
+  assert.deepEqual(real, [poses[0], poses[1]]);
+  assert.equal(real[0], poses[0]);
+  assert.deepEqual(demo, [poses[2]]);
+  assert.equal(C.realPoses(poses).some(function (p) { return p.demo; }), false);
+  assert.deepEqual(C.realPoses([]), []);
+  // demo: false is a measured pose
+  assert.equal(C.realPoses([{ x: 0, y: 0, demo: false }]).length, 1);
+});
+
+test('fitPoses: only the Demo poses while there are any, every pose otherwise', function () {
+  var poses = demoTestPoses(), real = poses.slice(0, 2);
+  assert.deepEqual(C.fitPoses(poses), [poses[2]]);
+  assert.equal(C.fitPoses(real), real);
+  assert.deepEqual(C.fitPoses([]), []);
+});

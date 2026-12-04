@@ -42,18 +42,18 @@
   } catch (e) { /* storage unavailable or bad JSON */ }
   function isLit(led) { return state.lit.indexOf(led) >= 0; }
 
-  try { state.poses = JSON.parse(localStorage.getItem(STORE) || '[]') || []; } catch (e) { state.poses = []; }
+  try { state.poses = C.realPoses(JSON.parse(localStorage.getItem(STORE) || '[]') || []); } catch (e) { state.poses = []; }
+  // Poses recorded in Demo carry demo: true (see realPoses() in calib-model.js):
+  // only the measured ones are stored, Demo ones go when Demo stops.
   function savePoses() {
-    try { localStorage.setItem(STORE, JSON.stringify(state.poses)); } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(STORE, JSON.stringify(C.realPoses(state.poses))); } catch (e) { /* storage unavailable */ }
   }
 
   function showNotice(text) { el.noticeText.textContent = text || ''; el.notice.hidden = !text; }
   function td(text, cls) { var c = document.createElement('td'); c.textContent = text; if (cls) c.className = cls; return c; }
   function pct(v, signed) { return v === null || v === undefined ? '—' : (signed && v > 0 ? '+' : '') + (v * 100).toFixed(1) + '%'; }
   // z = height of the robot base above the floor (cm), 0 when not given
-  function samePose(a, b) {
-    return a.x === b.x && a.y === b.y && (a.theta || 0) === (b.theta || 0) && (a.z || 0) === (b.z || 0);
-  }
+  var samePose = C.samePose;
   function poseLabel(p) { return '(' + p.x + ', ' + p.y + (p.z ? ', z = ' + p.z : '') + ')'; }
 
   /* ---------- status ---------- */
@@ -154,7 +154,8 @@
     var r = state.rec;
     var avg = C.averageRss(r.lines);
     var pose = { x: r.pose.x, y: r.pose.y, theta: r.pose.theta, z: r.pose.z, n: avg.n, spread: avg.spread, rss: avg.rss };
-    var i = state.poses.findIndex(function (p) { return samePose(p, pose); });
+    if (state.source === 'demo') pose.demo = true;
+    var i = C.poseIndex(state.poses, pose);
     if (i >= 0) state.poses[i] = pose; else state.poses.push(pose);
     savePoses();
     var warn = C.checkPose(pose.rss, state.lit);
@@ -231,7 +232,8 @@
       tr.appendChild(td(p.n ? String(p.n) : '—'));
       tr.appendChild(td(p.spread !== undefined ? pct(p.spread) : '—', p.spread > SPREAD_MAX ? 'bad' : ''));
       var w = warnText(p);
-      tr.appendChild(td(w || '—', w ? 'bad' : ''));
+      if (p.demo) w = 'จำลอง (Demo)' + (w ? ', ' + w : '');
+      tr.appendChild(td(w || '—', w && !p.demo ? 'bad' : ''));
       var c = document.createElement('td'), b = document.createElement('button');
       b.type = 'button'; b.className = 'btn small'; b.textContent = 'ลบ';
       b.addEventListener('click', function () { state.poses.splice(i, 1); savePoses(); renderAll(); });
@@ -241,7 +243,8 @@
     el.poses.replaceChildren.apply(el.poses, rows);
     el.poseEmpty.hidden = state.poses.length > 0;
     el.poseCount.textContent = state.poses.length ? '(' + state.poses.length + ' จุด)' : '';
-    el.exp.disabled = el.clear.disabled = !state.poses.length;
+    el.clear.disabled = !state.poses.length;
+    el.exp.disabled = !state.poses.length || C.demoPoses(state.poses).length > 0; // nothing from Demo leaves the page
   }
 
   function renderFit() {
@@ -255,7 +258,9 @@
     }
     // gamma together with PD_GAIN and RSS_OFFSET (fixed at the firmware
     // values when there are too few poses to fit them)
-    var fit = C.fitModel(state.poses, { leds: state.lit }), res = fit.leds;
+    // while there are Demo poses only they are used: their gammas are made up
+    var used = C.fitPoses(state.poses), demo = used !== state.poses;
+    var fit = C.fitModel(used, { leds: state.lit }), res = fit.leds;
     var rows = [];
     // show in LED number order
     for (var led = 0; led < C.N_LED; led++) {
@@ -279,9 +284,10 @@
       rows.push(tr);
     }
     el.fit.replaceChildren.apply(el.fit, rows);
-    el.fwLine.textContent = C.firmwareLines(fit) + (fit.fitted ? '' :
+    el.fwLine.textContent = (demo ? '// ข้อมูลจำลอง (Demo) ' + used.length + ' จุด: ห้ามใส่ใน firmware (จุดที่วัดจริงไม่ได้ใช้ในการคำนวณนี้)\n' : '') +
+      C.firmwareLines(fit) + (fit.fitted ? '' :
       '\n// PD_GAIN / RSS_OFFSET: ค่าเดิมใน firmware (ต้องมีอย่างน้อย 4 จุดจึงจะคำนวณใหม่)');
-    el.copy.disabled = false;
+    el.copy.disabled = demo;
   }
 
   function renderAll() { renderPoses(); renderPresets(); renderFit(); }
@@ -292,7 +298,8 @@
     return d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
   }
   el.exp.addEventListener('click', function () {
-    var blob = new Blob([C.posesToCsv(state.poses)], { type: 'text/csv;charset=utf-8' });
+    if (C.demoPoses(state.poses).length) return;
+    var blob = new Blob([C.posesToCsv(C.realPoses(state.poses))], { type: 'text/csv;charset=utf-8' });
     var url = URL.createObjectURL(blob), a = document.createElement('a');
     a.href = url; a.download = 'ra_calib_' + stamp(new Date()) + '.csv';
     document.body.appendChild(a); a.click(); a.remove();
@@ -304,7 +311,7 @@
     f.text().then(function (text) {
       var r = C.csvToPoses(text);
       r.poses.forEach(function (p) {
-        var i = state.poses.findIndex(function (q) { return samePose(q, p); });
+        var i = C.poseIndex(state.poses, p);   // replaces measured poses only
         if (i >= 0) state.poses[i] = p; else state.poses.push(p);
       });
       savePoses(); renderAll();
@@ -318,6 +325,7 @@
     state.poses = []; savePoses(); renderAll();
   });
   el.copy.addEventListener('click', function () {
+    if (C.demoPoses(state.poses).length) return;
     var text = el.fwLine.textContent;
     var done = function () { el.copy.textContent = 'Copy แล้ว ✓'; setTimeout(function () { el.copy.textContent = 'Copy บรรทัด firmware'; }, 1500); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, selectLine);
@@ -424,8 +432,9 @@
   function stopDemo() {
     clearInterval(demoTimer); demoTimer = null;
     state.demoTruth = null;
+    state.poses = C.realPoses(state.poses);   // Demo poses go with the demo
     setSource('idle');
-    renderFit();
+    renderAll();
   }
   el.demo.addEventListener('click', function () { if (state.source === 'demo') stopDemo(); else startDemo(); });
 
