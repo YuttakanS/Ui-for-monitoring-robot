@@ -344,6 +344,12 @@ WIFI                   prints  # WIFI ap=<name> ip=<address>  again
 ```
 
 ## WiFi (task #3, 2026-11-20, branch `feature/task-3-wifi`)
+**Off on branch `feature/task-7-no-wifi` (2026-12-02): `USE_WIFI 0`, USB
+serial only, no WiFi button on the pages, `wifi-link.js` and
+`tools/fake-robot.js` removed. Compiles for both "Raspberry Pi Pico" (68.9 KB
+flash, 46.9 KB RAM) and "Pico W" without `wifi_secrets.h`. The notes below
+apply with `USE_WIFI 1` (branch `main`).**
+
 The Pico W creates its own WiFi network (access point) and sends the same
 lines as on USB serial to the web pages; both pages have a "เชื่อมต่อ WiFi"
 button. USB serial keeps working as before, and both can be used together.

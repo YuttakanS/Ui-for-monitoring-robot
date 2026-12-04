@@ -127,7 +127,7 @@ test('tilt-test.html loads its scripts in order and has every element tilt-page.
   var web = path.join(__dirname, '..', 'web');
   var html = fs.readFileSync(path.join(web, 'tilt-test.html'), 'utf8');
   var js = fs.readFileSync(path.join(web, 'js', 'tilt-page.js'), 'utf8');
-  var order = ['js/wifi-link.js', 'js/calib-model.js', 'js/tilt-test.js', 'js/tilt-page.js'].map(function (s) { return html.indexOf('src="' + s + '"'); });
+  var order = ['js/calib-model.js', 'js/tilt-test.js', 'js/tilt-page.js'].map(function (s) { return html.indexOf('src="' + s + '"'); });
   order.forEach(function (i, n) { assert.ok(i > 0 && (n === 0 || i > order[n - 1]), 'script ' + n); });
   var ids = js.match(/\$\('([^']+)'\)/g).map(function (s) { return s.slice(3, -2); });
   assert.ok(ids.length > 30);

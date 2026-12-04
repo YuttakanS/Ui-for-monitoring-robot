@@ -10,7 +10,7 @@
 
   function $(id) { return document.getElementById(id); }
   var el = {
-    connect: $('btnConnect'), wifiBtn: $('btnWifi'), wifiHost: $('wifiHost'), demo: $('btnDemo'), dot: $('statusDot'), status: $('statusText'), rate: $('rate'),
+    connect: $('btnConnect'), demo: $('btnDemo'), dot: $('statusDot'), status: $('statusText'), rate: $('rate'),
     notice: $('notice'), noticeText: $('noticeText'),
     form: $('poseForm'), x: $('inX'), y: $('inY'), th: $('inTh'), z: $('inZ'), n: $('inN'), record: $('btnRecord'),
     bar: $('progressBar'), recText: $('recText'), presets: $('presets'),
@@ -28,8 +28,7 @@
   } catch (e) { /* storage unavailable */ }
 
   var state = {
-    source: 'idle',          // idle | serial | wifi | demo
-    wifiUp: false,           // WiFi event stream open
+    source: 'idle',          // idle | serial | demo
     poses: [],
     rec: null,               // { pose, need, lines }
     rssTimes: [],            // arrival times of RSS lines (rate)
@@ -67,12 +66,9 @@
   function setSource(src) {
     state.source = src;
     el.connect.textContent = src === 'serial' ? 'ตัดการเชื่อมต่อ' : 'เชื่อมต่อ Serial';
-    el.wifiBtn.textContent = src === 'wifi' ? 'ตัด WiFi' : 'เชื่อมต่อ WiFi';
     el.demo.textContent = src === 'demo' ? 'หยุด Demo' : 'Demo';
-    el.demo.disabled = src === 'serial' || src === 'wifi';
-    el.connect.disabled = src === 'demo' || src === 'wifi';
-    el.wifiBtn.disabled = src === 'demo' || src === 'serial';
-    el.wifiHost.disabled = src === 'wifi';
+    el.demo.disabled = src === 'serial';
+    el.connect.disabled = src === 'demo';
     pdReset();
     if (src === 'idle') cancelRec();
     updateStatus();
@@ -82,11 +78,9 @@
     state.rssTimes = state.rssTimes.filter(function (t) { return now - t < 5000; });
     var hz = state.rssTimes.length / 5;
     el.rate.textContent = (hz < 10 ? hz.toFixed(1) : Math.round(hz)) + ' Hz';
-    var live = state.source === 'serial' || state.source === 'wifi';
-    var up = state.source === 'serial' || state.wifiUp;
+    var live = state.source === 'serial', up = live;
     el.dot.className = 'dot' + (live ? (up && state.rssLines ? ' on' : ' warn') : state.source === 'demo' ? ' demo' : '');
-    el.status.textContent = state.source === 'wifi' && !state.wifiUp ? 'กำลังติดต่อหุ่นทาง WiFi…'
-      : live ? (state.rssLines ? 'เชื่อมต่อแล้ว' + (state.source === 'wifi' ? ' (WiFi)' : '') : 'เชื่อมต่อแล้ว รอบรรทัด RSS')
+    el.status.textContent = live ? (state.rssLines ? 'เชื่อมต่อแล้ว' : 'เชื่อมต่อแล้ว รอบรรทัด RSS')
       : state.source === 'demo' ? 'Demo (ข้อมูลจำลอง)' : 'ยังไม่เชื่อมต่อ';
     el.record.disabled = state.source === 'idle' && !state.rec;
     if (!state.rec) el.recText.textContent = state.source === 'idle' ? 'เชื่อมต่อบอร์ดหรือกด Demo ก่อน' : 'พร้อมเก็บค่า';
@@ -110,7 +104,7 @@
   }
 
   function onRss(rss) {
-    if (!state.rssLines && (state.source === 'serial' || state.source === 'wifi')) showNotice('');
+    if (!state.rssLines && state.source === 'serial') showNotice('');
     state.rssLines++;
     state.rssTimes.push(performance.now());
     renderLive(rss);
@@ -490,7 +484,6 @@
   }
 
   function send(text) {
-    if (state.source === 'wifi') { if (wifi) wifi.send(text); return; }
     var p = port;
     if (!p || !p.writable) return;
     sendChain = sendChain.then(async function () {
@@ -547,51 +540,6 @@
 
   el.connect.addEventListener('click', function () { if (state.source === 'serial') disconnect(); else connect(); });
 
-  /* ---------- WiFi (task #3): the robot's access point, wifi-link.js ---------- */
-  var wifi = null;
-  function connectWifi() {
-    var host = el.wifiHost.value;
-    if (!RAWifi.normalizeHost(host)) { showNotice('ที่อยู่หุ่นไม่ถูกต้อง: ' + host + ' (ตัวอย่าง 192.168.42.1)'); return; }
-    RAWifi.saveHost(host);
-    state.rssLines = 0; state.quadLines = 0; state.connectedAt = performance.now(); state.wifiUp = false;
-    showNotice('');
-    var link = RAWifi.openWifi(host, {
-      onLine: onLine,
-      onOpen: function () {
-        if (wifi !== link) return;
-        state.wifiUp = true; state.connectedAt = performance.now();
-        showNotice('');
-        send('MODE 3\n');  // RSS and position lines (the robot may have restarted)
-        sendLit();
-        updateStatus();
-      },
-      onError: function (kind) {
-        if (wifi !== link) return;
-        state.wifiUp = false;
-        if (kind === 'closed') {
-          disconnectWifi();
-          showNotice('หุ่นที่ ' + link.base + ' ไม่ตอบเป็นข้อมูลที่อ่านได้: ตรวจที่อยู่ แล้วกดเชื่อมต่อ WiFi ใหม่');
-        } else {
-          showNotice('ติดต่อหุ่นที่ ' + link.base + ' ไม่ได้: ตรวจว่าคอมต่อ WiFi ของหุ่น (เช่น RA-Robot) อยู่ กำลังลองใหม่เอง… (จุดที่เก็บแล้วยังอยู่)');
-        }
-        updateStatus();
-      }
-    });
-    wifi = link;
-    setSource('wifi');
-  }
-  function disconnectWifi() {
-    if (wifi) wifi.close();
-    wifi = null;
-    state.wifiUp = false;
-    if (state.source === 'wifi') setSource('idle');
-  }
-  el.wifiHost.value = RAWifi.savedHost();
-  el.wifiBtn.addEventListener('click', function () { if (state.source === 'wifi') disconnectWifi(); else connectWifi(); });
-  el.wifiHost.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && state.source === 'idle') { e.preventDefault(); connectWifi(); }
-  });
-
   /* ---------- demo: RSS lines from the model at the pose in the form ---------- */
   var demoTimer = null;
   function startDemo() {
@@ -623,7 +571,7 @@
   }
   el.demo.addEventListener('click', function () { if (state.source === 'demo') stopDemo(); else startDemo(); });
 
-  if (!navigator.serial) showNotice('Browser นี้ไม่รองรับ Web Serial ใช้ Chrome หรือ Edge (WiFi และปุ่ม Demo ยังใช้ได้)');
+  if (!navigator.serial) showNotice('Browser นี้ไม่รองรับ Web Serial ใช้ Chrome หรือ Edge (ปุ่ม Demo ยังใช้ได้)');
   renderLit();
   renderLive(new Array(C.N_LED * C.N_PD).fill(0));
   setSource('idle');

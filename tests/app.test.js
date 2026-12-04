@@ -89,7 +89,7 @@ test('parseLine keeps the quadrant the board sent', function () {
 });
 
 test('robot.ino prints the line parseLine reads: Quadrant <n>: x, y, heading, z[, pitch, roll]', function () {
-  // (out = USB serial + WiFi since task #3; pitch / roll only with an IMU, task #5)
+  // (out = USB serial, + WiFi with USE_WIFI 1; pitch / roll only with an IMU, task #5)
   assert.match(INO, /out\.print\("Quadrant "\); out\.print\(q\); out\.print\(": "\);\s*out\.print\(xcm\); out\.print\(", "\);\s*out\.print\(ycm\); out\.print\(", "\);\s*out\.print\(deg\); out\.print\(", "\);/);
   assert.match(INO, /if \(imuOk\) \{\s*out\.print\(zcm\); out\.print\(", "\);\s*out\.print\(\(imuPitch - imuZeroP\) \* 180\.0f \/ M_PI\); out\.print\(", "\);\s*out\.println\(\(imuRoll - imuZeroR\) \* 180\.0f \/ M_PI\);\s*\} else \{\s*out\.println\(zcm\);/);
   // what that prints, read back by the page
@@ -151,8 +151,8 @@ test('toCsv: header, t from the first row, raw values, CRLF', function () {
 });
 
 test('toCsv: pitch and roll are the last two columns, raw degrees', function () {
-  var csv = A.toCsv([A.logEntry(sample('Quadrant 1: 1.00, 2.00, 3.00, 4.00, -2.50, 1.75', 0, 0), 'wifi')]);
-  assert.equal(csv.split('\r\n')[1], '1970-01-01T00:00:00.000Z,0,1,1,2,3,wifi,4,-2.5,1.75,,');
+  var csv = A.toCsv([A.logEntry(sample('Quadrant 1: 1.00, 2.00, 3.00, 4.00, -2.50, 1.75', 0, 0), 'serial')]);
+  assert.equal(csv.split('\r\n')[1], '1970-01-01T00:00:00.000Z,0,1,1,2,3,serial,4,-2.5,1.75,,');
   csv = A.toCsv([A.logEntry(sample('Quadrant 1: 1.00, 2.00, 3.00, 4.00, -2.50', 0, 0), 'serial')]);
   assert.equal(csv.split('\r\n')[1].split(',').slice(7).join(','), '4,-2.5,,,');  // roll not sent: empty
 });

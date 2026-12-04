@@ -13,7 +13,10 @@
 // USB serial keeps working as before. 0 = no WiFi (also for a Pico without W).
 // Needs the board "Raspberry Pi Pico W" in Arduino IDE (Tools > Board) and
 // wifi_secrets.h (copy wifi_secrets.example.h; it is not in git).
-#define USE_WIFI 1
+// 2026-12-02 (branch feature/task-7-no-wifi): off, USB serial only, as the
+// advisor asked; the web pages have no WiFi button. Any Pico board works and
+// wifi_secrets.h is not needed. The WiFi code stays below for USE_WIFI 1.
+#define USE_WIFI 0
 #if USE_WIFI
 #if !defined(ARDUINO_RASPBERRY_PI_PICO_W) && !defined(PICO_CYW43_SUPPORTED)
 #error "USE_WIFI needs Tools > Board > Raspberry Pi Pico W (or set USE_WIFI 0)"
