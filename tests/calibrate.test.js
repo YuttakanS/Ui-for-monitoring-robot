@@ -418,3 +418,111 @@ test('PD 2 low at (0, 0) on 2026-11-25 13:41: found over all lit LEDs, position 
     assert.ok(Math.hypot(good.x, good.y) < 3, name + ': without PD 2 ' + good.x.toFixed(1) + ', ' + good.y.toFixed(1));
   });
 });
+
+/* ---------- Demo poses on the calibrate page never mix with measured ones (task 9, B1 / B4) ---------- */
+function demoTestPoses() {
+  var rss = C.modelRow({ x: 0, y: 0 }).map(function (h, i) { return C.CURRENT_GAMMA[Math.floor(i / 3)] * h; });
+  return [
+    { x: 0, y: 0, theta: 0, z: 0, n: 30, spread: 0.01, rss: rss },
+    { x: 25, y: 25, theta: 0, z: 0, n: 30, spread: 0.02, rss: rss },
+    { x: 0, y: 0, theta: 0, z: 0, n: 30, spread: 0.03, rss: rss.map(function (v) { return v * 1.1; }), demo: true }
+  ];
+}
+
+test('posesToCsv leaves out Demo poses; measured poses come out byte for byte as before', function () {
+  var poses = demoTestPoses(), real = poses.slice(0, 2);
+  var csv = C.posesToCsv(poses);
+  assert.equal(csv, C.posesToCsv(real));
+  assert.equal(C.csvToPoses(csv).poses.length, 2);
+  assert.equal(csv.split('\r\n')[0], C.csvHeader().join(','));
+  // only Demo poses: header only
+  assert.equal(C.posesToCsv([poses[2]]), C.csvHeader().join(',') + '\r\n');
+});
+
+test('poseIndex: a Demo pose never replaces a measured one at the same place, nor the other way', function () {
+  var poses = demoTestPoses(), real = poses.slice(0, 2);
+  // a Demo pose at (0, 0) next to a measured (0, 0): nothing to replace
+  assert.equal(C.poseIndex(real, { x: 0, y: 0, theta: 0, z: 0, demo: true }), -1);
+  // with both there, each replaces only its own kind
+  assert.equal(C.poseIndex(poses, { x: 0, y: 0, theta: 0, z: 0, demo: true }), 2);
+  assert.equal(C.poseIndex(poses, { x: 0, y: 0, theta: 0, z: 0 }), 0);
+  // a measured pose (e.g. from Import CSV) does not replace a Demo pose
+  assert.equal(C.poseIndex([poses[2]], { x: 0, y: 0, theta: 0, z: 0 }), -1);
+  // same place means x, y, theta and z; theta / z not given = 0
+  assert.equal(C.poseIndex(real, { x: 25, y: 25 }), 1);
+  assert.equal(C.poseIndex(real, { x: 25, y: 25, z: 3 }), -1);
+  assert.equal(C.poseIndex(real, { x: 25, y: 25, theta: 90 }), -1);
+  assert.equal(C.samePose({ x: 1, y: 2 }, { x: 1, y: 2, theta: 0, z: 0 }), true);
+});
+
+test('realPoses / demoPoses split on demo: true and keep the order and the objects', function () {
+  var poses = demoTestPoses();
+  var real = C.realPoses(poses), demo = C.demoPoses(poses);
+  assert.deepEqual(real, [poses[0], poses[1]]);
+  assert.equal(real[0], poses[0]);
+  assert.deepEqual(demo, [poses[2]]);
+  assert.equal(C.realPoses(poses).some(function (p) { return p.demo; }), false);
+  assert.deepEqual(C.realPoses([]), []);
+  // demo: false is a measured pose
+  assert.equal(C.realPoses([{ x: 0, y: 0, demo: false }]).length, 1);
+});
+
+test('fitPoses: only the Demo poses while there are any, every pose otherwise', function () {
+  var poses = demoTestPoses(), real = poses.slice(0, 2);
+  assert.deepEqual(C.fitPoses(poses), [poses[2]]);
+  assert.equal(C.fitPoses(real), real);
+  assert.deepEqual(C.fitPoses([]), []);
+});
+
+test('calib-page.js: Copy button label goes back to the text in calibrate.html (B4)', function () {
+  var web = path.join(__dirname, '..', 'web');
+  var html = fs.readFileSync(path.join(web, 'calibrate.html'), 'utf8');
+  var js = fs.readFileSync(path.join(web, 'js', 'calib-page.js'), 'utf8');
+  var label = /<button id="btnCopy"[^>]*>([^<]*)<\/button>/.exec(html);
+  assert.ok(label, '#btnCopy not found in calibrate.html');
+  // every label written to the button is either the "copied" text or the one in the HTML
+  var set = js.match(/el\.copy\.textContent = '[^']*'/g) || [];
+  assert.ok(set.length > 0, 'no label set on el.copy found in calib-page.js');
+  set.forEach(function (s) {
+    var text = s.slice(s.indexOf("'") + 1, -1);
+    assert.ok(text === 'Copy แล้ว ✓' || text === label[1], 'label ' + JSON.stringify(text) + ' is not ' + JSON.stringify(label[1]));
+  });
+});
+
+test('solvePose: rms is over the values used (skipPd leaves one photodiode out) and nValues says how many (B3)', function () {
+  var poses = C.csvToPoses(fs.readFileSync(path.join(__dirname, '..', 'data', '2026-11-25', 'calib_105643.csv'), 'utf8')).poses;
+  // residuals at the answer, over the photodiodes in `pds`
+  function sq(rss, r, pds) {
+    var se = 0, n = 0;
+    for (var row = 0; row < C.N_LED; row++) {
+      if (rss[row * 3] + rss[row * 3 + 1] + rss[row * 3 + 2] === 0) continue;
+      pds.forEach(function (l) {
+        var d = rss[row * 3 + l] - C.predictRss(row, l, r.x / 100, r.y / 100, r.z / 100, r.theta * Math.PI / 180);
+        se += d * d; n++;
+      });
+    }
+    return { se: se, n: n };
+  }
+  var p = poses.filter(function (q) { return q.x === -25 && q.y === -25; })[0];
+  var lit = 0;
+  for (var row = 0; row < C.N_LED; row++) if (p.rss[row * 3] + p.rss[row * 3 + 1] + p.rss[row * 3 + 2] !== 0) lit++;
+  assert.ok(lit > 0);
+  [2].forEach(function (k) { // PD 2 is the one lowPd() leaves out at this pose
+    var skip = C.solvePose(p.rss, { skipPd: k }), s = sq(p.rss, skip, [0, 1, 2].filter(function (l) { return l !== k; }));
+    assert.equal(skip.nValues, lit * 2, 'skipPd ' + k);
+    assert.equal(s.n, skip.nValues);
+    close(skip.rms, Math.sqrt(s.se / s.n), 1e-9, 'skipPd ' + k + ' rms');
+    ['x', 'y', 'z', 'theta', 'rms'].forEach(function (f) { assert.equal(typeof skip[f], 'number', f); });
+  });
+  // without skipPd: over all three photodiodes, as before (a few poses keep npm test quick)
+  var some = poses.filter(function (q) { return (q.x === 0 && q.y === 0) || q === p; });
+  assert.equal(some.length, 2);
+  some.forEach(function (q) {
+    var all = C.solvePose(q.rss), s = sq(q.rss, all, [0, 1, 2]);
+    assert.equal(all.nValues, s.n);
+    assert.equal(all.nValues % 3, 0);
+    close(all.rms, Math.sqrt(s.se / s.n), 1e-9, '(' + q.x + ', ' + q.y + ') rms');
+    // skipPd -1 ("none", as lowPd() returns) is the same as no skipPd
+    if (q === p) assert.deepEqual(C.solvePose(q.rss, { skipPd: -1 }), all);
+  });
+});

@@ -277,9 +277,10 @@
     h.push('z_cm');
     return h;
   }
+  // Poses recorded in Demo (demo: true) are never written, even when passed in.
   function posesToCsv(poses) {
     var out = [csvHeader().join(',')];
-    poses.forEach(function (p) {
+    realPoses(poses).forEach(function (p) {
       out.push([p.x, p.y, p.theta || 0, p.n || '', p.spread !== undefined ? +p.spread.toFixed(4) : '']
         .concat(p.rss.map(function (v) { return +v.toFixed(4); }), [p.z || 0]).join(','));
     });
@@ -310,6 +311,27 @@
       poses.push(p);
     }
     return { poses: poses, errors: errors };
+  }
+
+  // ---- Measured and Demo poses (calibrate page) -------------------------------
+  // Poses recorded in Demo carry demo: true. They are not stored, not exported,
+  // never replace a measured pose (nor a measured pose them), and while there
+  // are any the fit uses only them: their gammas are made up.
+  // Same place: x, y, theta and z (z = height of the robot base, cm, 0 when not given).
+  function samePose(a, b) {
+    return a.x === b.x && a.y === b.y && (a.theta || 0) === (b.theta || 0) && (a.z || 0) === (b.z || 0);
+  }
+  function realPoses(poses) { return poses.filter(function (p) { return !p.demo; }); }
+  function demoPoses(poses) { return poses.filter(function (p) { return !!p.demo; }); }
+  // Index of the pose that `pose` replaces: same place and both Demo or both measured; -1 = none.
+  function poseIndex(poses, pose) {
+    for (var i = 0; i < poses.length; i++) if (!poses[i].demo === !pose.demo && samePose(poses[i], pose)) return i;
+    return -1;
+  }
+  // Poses for the fit: only the Demo ones while there are any, all otherwise.
+  function fitPoses(poses) {
+    var demo = demoPoses(poses);
+    return demo.length ? demo : poses;
   }
 
   // ---- Least squares helper ---------------------------------------------------
@@ -421,6 +443,7 @@
   // opts.z: false = keep z at 0 (ESTIMATE_Z = false); opts.gamma / pdGain /
   // offset override the firmware constants. Returns { x, y, z, theta, rms }
   // in cm / deg. opts.skipPd: photodiode index left out (see lowPd()).
+  // nValues: how many RSS values the fit used (rms is over these).
   function solvePose(rss, opts) {
     opts = opts || {};
     var useZ = opts.z !== false, rows = [], skip = opts.skipPd === undefined ? -1 : opts.skipPd;
@@ -450,9 +473,11 @@
       });
     });
     var th = Math.atan2(Math.sin(best.q[2]), Math.cos(best.q[2]));
+    // rms over the values used: a skipped photodiode is not one of them
+    var nValues = rows.length * (skip >= 0 && skip < N_PD ? N_PD - 1 : N_PD);
     return {
       x: best.q[0] * 100, y: best.q[1] * 100, z: useZ ? best.q[3] * 100 : 0,
-      theta: th * 180 / Math.PI, rms: Math.sqrt(best.cost / (rows.length * N_PD))
+      theta: th * 180 / Math.PI, rms: Math.sqrt(best.cost / nValues), nValues: nValues
     };
   }
 
@@ -494,7 +519,8 @@
     fitGamma: fitGamma, firmwareLine: firmwareLine, fitModel: fitModel, firmwareLines: firmwareLines,
     solvePose: solvePose, levMar: levMar, lowPd: lowPd, PD_LOW_RATIO: PD_LOW_RATIO, PD_LOW_MIN: PD_LOW_MIN,
     averageRss: averageRss, checkPose: checkPose, LED_USE_K: LED_USE_K, selectLeds: selectLeds,
-    csvHeader: csvHeader, posesToCsv: posesToCsv, csvToPoses: csvToPoses, formatRssLine: formatRssLine
+    csvHeader: csvHeader, posesToCsv: posesToCsv, csvToPoses: csvToPoses, formatRssLine: formatRssLine,
+    samePose: samePose, realPoses: realPoses, demoPoses: demoPoses, poseIndex: poseIndex, fitPoses: fitPoses
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RACalib = api;

@@ -1579,6 +1579,7 @@
     state.logSaved = true;
     state.recElapsed = 0;
     state.recSince = performance.now();
+    state.recSlot = -1;   // slots count from recSince again
     updateStatus();
   }
 
